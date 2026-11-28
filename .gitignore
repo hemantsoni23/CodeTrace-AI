@@ -208,6 +208,28 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
+# Local planning and agent workspace
+CodeTrace_Local_AI_Review_Project_Spec.md
+AGENTS.md
+Codex.md
+CODEX.md
+.agents/
+.codex/
+.aws/
+/.local-checkpoints/
+
+# Extension dependencies and local artifacts
+node_modules/
+extension/out/
+extension/engine/
+extension/LICENSE
+*.vsix
+.vscode-test/
+.DS_Store
+*.sqlite3
+*.sqlite3-*
+evaluation-results.json
+
 # Ruff stuff:
 .ruff_cache/
 

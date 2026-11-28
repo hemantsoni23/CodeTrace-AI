@@ -1,0 +1,10 @@
+{
+  "version": "2.0.0",
+  "tasks": [{
+    "label": "Build CodeTrace",
+    "type": "shell",
+    "command": "npm run prepare-engine && npm run compile",
+    "options": { "cwd": "${workspaceFolder}/extension" },
+    "problemMatcher": "$tsc"
+  }]
+}
