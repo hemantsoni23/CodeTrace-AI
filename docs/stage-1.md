@@ -1,5 +1,7 @@
 # Stage 1: test the foundation
 
+**Historical checkpoint:** the stdio setup and engine commands below describe Stage 1. Use the [3B walkthrough](stage-3b.md) for the current shared-backend extension; Python Path and Restart Engine are retired.
+
 This checkpoint lets you inspect exactly which saved Python changes are staged or unstaged. It does not yet produce review findings or contact a model.
 
 ## Start the demo

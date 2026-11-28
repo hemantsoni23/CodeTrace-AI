@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
-import { Change, Hunk, Scope, Snapshot } from './protocol';
+import { Change, Hunk, Scope, Snapshot } from './apiTypes';
 
 export class ChangeItem extends vscode.TreeItem {
-  constructor(readonly change: Change, readonly scope: Scope) {
+  constructor(readonly change: Change, readonly scope: Scope, readonly repositoryId: string,
+    readonly snapshotHash: string, readonly generation: number) {
     super(change.path, change.hunks.length ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
     this.description = change.skip_reason ? `Skipped · ${change.skip_reason}` : change.status;
     this.tooltip = [change.path, change.old_path ? `Renamed from ${change.old_path}` : '',
@@ -34,17 +35,17 @@ export class ChangesProvider implements vscode.TreeDataProvider<vscode.TreeItem>
   readonly onDidChangeTreeData = this.change.event;
   private items: vscode.TreeItem[] = [];
 
-  update(staged: Snapshot, unstaged: Snapshot): void {
+  update(staged: Snapshot, unstaged: Snapshot, generation: number): void {
     this.items = [staged, unstaged].map(snapshot => new ScopeItem(
       snapshot.scope === 'staged' ? 'Staged · HEAD → index' : 'Unstaged · index → saved files',
-      snapshot.changes.map(change => new ChangeItem(change, snapshot.scope))));
+      snapshot.files.map(change => new ChangeItem(change, snapshot.scope, snapshot.repository_id, snapshot.snapshot_hash, generation))));
     this.items.push(new ScopeItem('Untracked · select to inspect', unstaged.untracked.map(file => {
       const item = new vscode.TreeItem(file);
       item.description = 'Not included in staged or unstaged';
-      item.command = { command: 'codetrace.inspectUntracked', title: 'Inspect Untracked File', arguments: [file] };
+      item.command = { command: 'codetrace.inspectUntracked', title: 'Inspect Untracked File', arguments: [file, generation] };
       return item;
     })));
-    if (!staged.changes.length && !unstaged.changes.length && !unstaged.untracked.length) {
+    if (!staged.files.length && !unstaged.files.length && !unstaged.untracked.length) {
       this.items = [new vscode.TreeItem('No saved changes found')];
     }
     this.change.fire();

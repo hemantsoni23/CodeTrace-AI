@@ -1,8 +1,8 @@
 {
   "name": "codetrace-local-review",
   "displayName": "CodeTrace",
-  "description": "Inspect staged and saved Python Git changes locally in VS Code.",
-  "version": "0.1.0",
+  "description": "Inspect registered local repositories through the shared CodeTrace backend.",
+  "version": "0.2.0",
   "publisher": "codetrace-local",
   "license": "MIT",
   "engines": {
@@ -21,19 +21,19 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "CodeTrace reads a trusted local Git workspace using a configured Python process."
+      "description": "CodeTrace connects only from a trusted local workspace to its explicitly registered backend repository."
     },
     "virtualWorkspaces": {
       "supported": false
     }
   },
   "scripts": {
-    "compile": "tsc -p .",
-    "prepare-engine": "node ../scripts/prepare-engine.mjs",
-    "vscode:prepublish": "npm run prepare-engine && npm run compile",
+    "compile": "node ../scripts/prepare-extension.mjs && tsc -p .",
+    "vscode:prepublish": "npm run compile",
     "test": "npm run compile && node --test out/test/*.test.js",
-    "test:host": "npm run prepare-engine && npm run compile && node out/test/runHost.js",
-    "package": "vsce package --no-dependencies --allow-missing-repository"
+    "test:host": "npm run compile && node out/test/runHost.js",
+    "package": "vsce package --no-dependencies --allow-missing-repository",
+    "test:integration": "npm run compile && node --test out/test/backend.integration.js"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -60,8 +60,13 @@
         "icon": "$(gear)"
       },
       {
-        "command": "codetrace.restart",
-        "title": "CodeTrace: Restart Engine"
+        "command": "codetrace.reconnect",
+        "title": "CodeTrace: Reconnect to Backend"
+      },
+      {
+        "command": "codetrace.openDashboard",
+        "title": "CodeTrace: Open Dashboard",
+        "icon": "$(link-external)"
       }
     ],
     "viewsContainers": {
@@ -89,7 +94,7 @@
           "group": "navigation@1"
         },
         {
-          "command": "codetrace.restart",
+          "command": "codetrace.reconnect",
           "when": "view == codetrace.changes"
         },
         {
@@ -101,19 +106,17 @@
     "configuration": {
       "title": "CodeTrace",
       "properties": {
-        "codetrace.pythonPath": {
+        "codetrace.serviceUrl": {
           "type": "string",
-          "default": "python3",
+          "default": "http://127.0.0.1:8765",
           "scope": "machine",
-          "description": "Python 3.11+ interpreter executable. No shell expansion is performed."
+          "description": "Explicitly started CodeTrace backend. Only http://127.0.0.1:<port> is accepted."
         },
-        "codetrace.exclusions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "Additional path or path-component glob patterns to exclude."
+        "codetrace.tokenFile": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to the backend access.token file. Empty uses the standard CodeTrace data directory. Custom data directories require this setting; the parent must be private 0700 and the regular file 0600."
         }
       }
     }

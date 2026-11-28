@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **3A**, including addresses, authentication, request bodies, query parameters, responses, and errors. The dashboard reuses the 15 existing API operations. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **3B**, including addresses, authentication, request bodies, query parameters, responses, and errors. The dashboard and editor reuse the 15 existing API operations; 3B adds no routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -35,7 +35,7 @@ The exported schema includes the configured server URL, request/response models,
 
 ### CLI, extension, and API tools
 
-Use `Authorization: Bearer <local access token>`. The token is stored in `access.token` inside the selected private data directory. The CLI reads it automatically; the existing extension still uses stdio until its HTTP migration. In an API tool, use a local secret variable and avoid exporting a collection with a real token.
+Use `Authorization: Bearer <local access token>`. The token is stored in `access.token` inside the selected private data directory. The CLI reads it automatically; the extension reads its configured private Token File and sends bearer-authenticated GET requests to the exact loopback Service URL. In an API tool, use a local secret variable and avoid exporting a collection with a real token.
 
 For the curl examples below, prepare a private header file in a second terminal. This keeps the credential out of command arguments, URLs, and shell history:
 
@@ -93,7 +93,7 @@ Within `/api/v1`, only health is public. Session creation/inspection use their s
 
 `GET http://127.0.0.1:8765/` returns the public built HTML shell (200, `text/html`), and `GET /assets/{path}` returns its public static JS/CSS assets (200 with the corresponding content type). Neither accepts a JSON body or credentials. The shell contains no credentials or repository data; repository API calls still require authentication. HEAD is supported for static assets. Missing assets return 404; a missing dashboard build returns 503 `DASHBOARD_NOT_BUILT` with the setup command. Unsupported document paths return 404 rather than masking API errors with HTML.
 
-Host/Origin checks apply to documents too. The shell/assets use `Cache-Control: no-store`, `Cross-Origin-Resource-Policy: same-origin`, and a CSP allowing only same-origin scripts, styles, images, and connections, with inline script, framing, base URLs, and foreign form targets blocked. API responses retain their stricter `default-src 'none'` policy. Static files cannot follow symlinks outside the build directory. These document routes are excluded from API OpenAPI; browser API types are generated from the authenticated API contract.
+Host/Origin checks apply to documents too. The shell/assets use `Cache-Control: no-store`, `Cross-Origin-Resource-Policy: same-origin`, and a CSP allowing only same-origin scripts, styles, images, and connections, with inline script, framing, base URLs, and foreign form targets blocked. API responses retain their stricter `default-src 'none'` policy. Static files cannot follow symlinks outside the build directory. These document routes are excluded from API OpenAPI; browser and editor types in `contracts/api.d.ts` are generated from the API contract.
 
 ## Service endpoints
 
@@ -443,4 +443,12 @@ Registrations, canonical paths/filesystem identities, display names, exclusions/
 
 There is no backup HTTP endpoint. With the service stopped, `codetrace-server backup --data-dir <directory>` creates a private consistent SQLite backup. See [database operations](database.md) for migrations and recovery. Removing a registration never deletes its on-disk repository; removing service state/backups is separate local administration.
 
-Review jobs, findings, feedback, models, provenance, and evaluation endpoints are not implemented yet. The dashboard is the next stage, and the current extension remains on stdio until its planned HTTP migration.
+Review jobs, findings, feedback, models, provenance, and evaluation endpoints are not implemented yet. The dashboard and HTTP extension are implemented through 3B; both inspect the same explicitly registered repository IDs and snapshot fingerprints.
+
+## Editor client behaviour (3B)
+
+The extension uses existing GET operations only: health/version, detailed status/instance/capabilities, paginated registrations, repository detail, changes, and diff. It matches the canonical workspace root and does not issue registration, selection, deletion, or shutdown mutations. Dashboard active selection and editor workspace selection can differ while inspection always targets an explicit repository ID.
+
+Configure `codetrace.serviceUrl` with the exact origin and `codetrace.tokenFile` with the absolute credential-file path. Requests have a 30-second deadline and a 4 MiB response cap, do not follow redirects, and do not use environment proxies. The client verifies API 1 with repository/change capabilities, rejects a changed service instance until explicit reconnect, and sends the metadata fingerprint as `snapshot_hash` when opening tracked source. Untracked source is selected through the existing repeated `path` parameter.
+
+Client-side diagnostics such as `INVALID_SERVICE_URL`, `TOKEN_FILE_UNAVAILABLE`, `API_VERSION_UNSUPPORTED`, `REPOSITORY_NOT_REGISTERED`, `SERVICE_RESTARTED`, `WORKSPACE_CHANGED`, `REQUEST_TIMEOUT`, and `INVALID_API_RESPONSE` are local extension errors, not additional HTTP endpoints/statuses. Backend error messages are mapped to safe client guidance rather than echoed with arbitrary response text. See the [3B walkthrough](stage-3b.md) for connection and recovery checks.

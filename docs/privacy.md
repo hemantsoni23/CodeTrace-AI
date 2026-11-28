@@ -1,6 +1,6 @@
 # Local processing
 
-## Stage 1 inspector
+## Historical Stage 1 inspector
 
 Stage 1 makes no network requests and has no account, telemetry, hosted backend, database, or model integration. It reads Git metadata and bounded source snapshots to display local diffs. Source and diffs exist in process/editor memory; CodeTrace does not persist them to disk.
 
@@ -35,3 +35,11 @@ The backend serves built browser assets locally, with no CDN, analytics, remote 
 The dashboard exchanges an entered token for the existing session cookie, clears the form on submission, and keeps CSRF only in memory. It uses neither localStorage nor sessionStorage for credentials, selection, or source. Reload restores CSRF through same-origin session inspection; expiry/restart returns to the connection form and unmounts the source view. Signing out revokes the session but does not stop the service.
 
 Source is escaped text. Changing scope/repository, refreshing, or leaving the page discards the old diff from the view. Pending reads are cancelled when selections change. Browser developer tools, clipboard actions, screenshots, or browser internals can retain data independently; this is not a guarantee of forensic erasure. Database backups retain the registration semantics described above.
+
+## Stage 3B HTTP extension
+
+The extension now uses authenticated loopback HTTP instead of stdio. It reads a private user-owned token file, rejects symlinked or loosely permitted credentials, and sends bearer proof only to the explicitly configured `127.0.0.1` service. It does not place credentials in settings, URLs, webviews, or diagnostic response text. Environment proxies and redirects are not used.
+
+The trusted workspace must match an existing canonical registration. The extension makes no registration, shared-selection, deletion, or shutdown mutation. Reconnect/closing the editor disposes local requests and source mappings while leaving the service running. Exclusions and collection limits are shared backend settings.
+
+Source is fetched only for requested diffs and kept in read-only editor memory. Paths are revalidated locally, scopes remain separate, and stale fingerprints require refresh. Already opened VS Code documents or developer tooling can retain source independently; the extension does not promise forensic erasure. The Stage 1 no-network description is historical; current inspection uses loopback HTTP with no external service calls.

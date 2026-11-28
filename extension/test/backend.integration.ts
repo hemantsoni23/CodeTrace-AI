@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { BackendClient } from '../src/backendClient';
+import { BackendFixture, jsonRequest } from './backendFixture';
+
+test('actual backend shares cookie/editor identities and fingerprints across reconnect, restart and removal', async () => {
+  const fixture = new BackendFixture();
+  let client: BackendClient | undefined;
+  try {
+    await fixture.initialise();
+    client = new BackendClient(fixture.address, fixture.tokenFile);
+    const repository = await client.connect(fixture.workspace);
+    assert.equal(repository.id, fixture.repositoryId);
+    const result = await client.refresh();
+    const headers = await fixture.browserHeaders();
+    for (const scope of ['staged', 'unstaged'] as const) {
+      const browser = await jsonRequest(fixture.address, `/api/v1/repositories/${repository.id}/changes?scope=${scope}`, 'GET', headers);
+      assert.equal(browser.status, 200);
+      assert.equal(browser.body.repository_id, result[scope].repository_id);
+      assert.equal(browser.body.snapshot_hash, result[scope].snapshot_hash);
+      const diff = await client.diff(scope, result[scope].snapshot_hash);
+      assert.equal(diff.files.find(file => file.path === 'sample.py')?.after, scope === 'staged' ? 'value = 1\n' : 'value = 2\n');
+    }
+    await writeFile(path.join(fixture.workspace, 'sample.py'), 'value = 4\n');
+    await assert.rejects(client.diff('unstaged', result.unstaged.snapshot_hash), error => (error as { code: string }).code === 'SNAPSHOT_CHANGED');
+    client.dispose();
+    assert.equal((await jsonRequest(fixture.address, '/api/v1/health')).status, 200, 'disconnect does not stop the service');
+    client = new BackendClient(fixture.address, fixture.tokenFile);
+    await client.connect(fixture.workspace);
+    await fixture.stop(); await fixture.start();
+    await assert.rejects(client.refresh(), error => (error as { code: string }).code === 'SERVICE_RESTARTED');
+    assert.equal((await jsonRequest(fixture.address, '/api/v1/status', 'GET', headers)).status, 401, 'restart revokes browser sessions');
+    client.dispose(); client = new BackendClient(fixture.address, fixture.tokenFile);
+    assert.equal((await client.connect(fixture.workspace)).id, repository.id);
+    const restored = await client.refresh();
+    assert.ok(restored.unstaged.files.some(file => file.path === 'sample.py'));
+    const freshHeaders = await fixture.browserHeaders();
+    assert.equal((await jsonRequest(fixture.address, `/api/v1/repositories/${repository.id}`, 'DELETE', freshHeaders)).status, 204);
+    await assert.rejects(client.refresh(), error => (error as { code: string }).code === 'REPOSITORY_NOT_FOUND');
+  } finally { client?.dispose(); await fixture.dispose(); }
+});

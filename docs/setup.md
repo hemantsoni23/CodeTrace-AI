@@ -2,7 +2,7 @@
 
 Development requires Python 3.11+, Git, Node.js 22.12+ (22 LTS recommended), and VS Code 1.95+ for the extension. Initial verification targets macOS. Remote and virtual workspaces are unsupported.
 
-There are two independently runnable components during migration: the Stage 1 stdio inspector and the HTTP service with its built dashboard. The extension still uses stdio; it does not start, stop, or authenticate to the backend yet.
+The backend serves the built dashboard and HTTP API. The VS Code extension and CLI connect to this same explicitly started service. The editor does not own its lifecycle.
 
 ## Backend and CLI
 
@@ -16,7 +16,7 @@ The first successful start creates a token and initialises the private SQLite da
 
 The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkthrough](stage-2b.md) covers registering, inspecting, switching, backing up, and removing repositories. The [API reference](api.md) documents all implemented requests and responses, including the dashboard cookie/CSRF flow.
 
-The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension continues to bundle this same engine source when built.
+The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
 For an existing 2A data directory, stop the previous process before upgrading, rerun setup, and restart. Its first 2B start adds schema 1 without deleting the access token. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
@@ -26,23 +26,27 @@ After backend setup, run `sh scripts/setup-dashboard.sh`. It installs the locked
 
 Start the backend explicitly and open its exact printed `http://127.0.0.1:<port>/` address. Open the private `access.token` file locally and paste its contents into the connection form. The dashboard never stores the token or CSRF secret in browser storage. Use the [3A walkthrough](stage-3a.md) for registration, diff, stale-snapshot, and removal checks.
 
-For frontend editing, run `npm --prefix dashboard run watch` alongside the backend, then refresh the browser after each rebuild. There is no second browser-facing development server or CORS exception. After a backend contract change, run `npm --prefix dashboard run api:generate`, review the generated type diff, then rebuild. CI checks contract drift.
+For frontend editing, run `npm --prefix dashboard run watch` alongside the backend, then refresh the browser after each rebuild. There is no second browser-facing development server or CORS exception. Both clients share `contracts/api.d.ts`. After a backend contract change, run `npm --prefix dashboard run api:generate`, review the generated type diff, then rebuild. CI checks contract drift.
 
 For browser tests, run `npm --prefix dashboard exec -- playwright install chromium`, then `npm --prefix dashboard run test:e2e`. The harness owns a disposable backend and synthetic repositories; do not point it at a normal service or repository. Its default port is 8899, configurable with `CODETRACE_E2E_PORT`. Generated reports and builds are ignored.
 
-## Existing extension
+## VS Code extension
 
-Run `sh scripts/setup-dev.sh` from the project root. It checks Python, installs the locked development dependencies, copies the engine/license into the extension build, and compiles TypeScript. The runtime engine uses only Python's standard library.
+Run `sh scripts/setup-dev.sh` to install locked extension dependencies, copy the MIT license, clean generated output, and compile TypeScript. Backend setup is separate. No Python interpreter is needed inside the extension runtime.
 
-For a repeatable first run, follow the [Stage 1 walkthrough](stage-1.md). For your own repository, launch **Run CodeTrace** with F5 and open its repository root in the development window. Run **CodeTrace: Open Local Review**. Multi-root windows ask which local folder to inspect.
+Start the backend, explicitly register the workspace's exact canonical Git root through the dashboard or CLI, then open that root in VS Code. Use **Run CodeTrace Demo** or **Run CodeTrace** with F5 for development. Run **CodeTrace: Open Local Review**. Multi-root windows ask which registered root to inspect; a subdirectory is not matched to its parent registration silently.
+
+Configure these in **User Settings** (they are machine settings, not repository settings):
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `codetrace.pythonPath` | `python3` | Python 3.11+ executable; an absolute path is supported. No shell or `~` expansion. |
-| `codetrace.exclusions` | `[]` | Additional path/component glob exclusions. Default sensitive/generated-file exclusions remain active. |
+| `codetrace.serviceUrl` | `http://127.0.0.1:8765` | Exact loopback HTTP origin. Other hosts, credentials, paths, and query parameters are rejected. |
+| `codetrace.tokenFile` | Empty | Absolute `access.token` path. Empty uses the standard CodeTrace data directory; custom `--data-dir` services require this setting. |
 
-Python Path is a machine setting. Run **CodeTrace: Restart Engine** after changing either setting. No process is launched in an untrusted workspace. Trust the selected folder only if you intend to allow its local tooling to run.
+The default token location is `~/Library/Application Support/CodeTrace/access.token` on macOS, or the standard XDG state path on supported POSIX systems. Explicit paths must be absolute; no shell or `~` expansion is performed. Token files must be user-owned private regular files inside a private directory. The extension never copies the token into settings, URLs, webviews, or logs.
 
-Package with `npm --prefix extension run package`, then use **Install from VSIX** in VS Code. Packaging includes the engine and MIT license, but not Python or development dependencies. It does not publish the extension or install anything into your normal editor profile.
+Use **CodeTrace: Reconnect to Backend** after a service restart or settings change. A missing registration requires explicit registration in the dashboard/CLI. **CodeTrace: Open Dashboard** opens the validated service address without credentials. Exclusions and collection limits belong to backend registration settings, replacing the old extension Python Path/exclusion settings. The old Restart Engine command is retired.
 
-If the engine cannot start, check the **CodeTrace** output channel, interpreter setting, and Python version. If the folder is not the repository root, reopen the root. Process crashes require an explicit restart. Unsupported files show their skip reason in the tree.
+The editor follows its selected workspace's repository ID and does not modify the dashboard's shared active selection. Both clients see the same fingerprint for unchanged scope inputs. Stale diffs require refresh; failures show actionable connection/permission/version/registration guidance in the view and CodeTrace output channel. The client has a 30-second request deadline and a 4 MiB response limit; redirects and environment proxy handling are not used.
+
+Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.2.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.

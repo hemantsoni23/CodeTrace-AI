@@ -1,17 +1,19 @@
 # CodeTrace
 
-Inspect Python Git changes locally in VS Code.
+Inspect registered Python repositories through your local CodeTrace backend.
 
-**Stage 1** provides a native change tree, separate staged/unstaged snapshots, before/after diffs, and changed-line navigation. Review findings, AI integration, and history are planned for later stages.
+CodeTrace provides a native change tree, separate staged/index and unstaged/saved scopes, snapshot diffs, and old/new changed-line navigation. Untracked source is inspected only when selected. Review jobs, AI findings, and shared review history are planned.
 
-Requires a trusted local Git workspace and Python 3.11+. Set **CodeTrace: Python Path** if `python3` is unavailable. The package includes a Python standard-library engine and never installs dependencies or models.
+Start the CodeTrace backend explicitly and register your trusted repository root through its dashboard or CLI. Open that exact root in a trusted local VS Code workspace. This client supports local macOS/POSIX initially; remote and virtual workspaces are unsupported.
 
-Run **CodeTrace: Open Local Review**. Click a file to inspect its snapshot diff, expand it to navigate to changed ranges, and use **Refresh Changes** after saving further edits. Untracked files are shown separately and read only when selected. Unsaved buffers are excluded.
+In User Settings, configure **CodeTrace: Service URL** (default `http://127.0.0.1:8765`) and **CodeTrace: Token File** (absolute `access.token` path printed by the backend). Empty Token File uses the standard CodeTrace data directory. The token file must be a user-owned private regular file in a private directory; its value never belongs in settings, logs, or URLs.
 
-Limits: 20 Python files, 512 KiB per file, and 200 KiB of combined old/new source context per scope. Excluded, conflicted, binary, and unsupported files show skip reasons. Symbolic links are excluded. Only local desktop workspaces are supported initially, with verification on macOS.
+Run **CodeTrace: Open Local Review** or **Refresh Changes**. Select a file for its read-only snapshot diff, or expand it for changed ranges. Unsaved buffers are excluded. Stale snapshots require refresh. Use **Reconnect to Backend** after a service restart/settings change and **Open Dashboard** to manage registrations.
 
-Inspection does not execute repository code, modify Git state, store source on disk, or make network requests. Read-only snapshots remain in editor/process memory until closed or the extension exits.
+Both clients share backend repository IDs, collection settings, and snapshot fingerprints. The editor follows its workspace rather than silently switching the dashboard's active selection. Exclusions and limits are registration settings. Defaults: 20 Python files, 512 KiB per file, and 200 KiB of combined old/new context per scope. Unsupported, excluded, conflicted, binary, symlink, and oversized content is skipped visibly.
 
-Use **CodeTrace: Restart Engine** after changing the interpreter or exclusion settings. Diagnostics are available in the **CodeTrace** output channel.
+The extension makes authenticated loopback HTTP requests, validates navigation paths locally, and does not execute repository code, modify Git state, or persist source. It packages no Python engine, model, token, or runtime dependency installer. Reconnecting or closing the editor never shuts down the backend. VS Code may retain already opened document contents independently.
+
+The former Python Path/exclusion settings and Restart Engine command are retired. Diagnostics appear in the CodeTrace output channel.
 
 Licensed under MIT; see the included LICENSE.

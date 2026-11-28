@@ -1,24 +1,38 @@
 {
   "version": "0.2.0",
-  "configurations": [{
-    "name": "Run CodeTrace",
-    "type": "extensionHost",
-    "request": "launch",
-    "args": ["--extensionDevelopmentPath=${workspaceFolder}/extension"],
-    "outFiles": ["${workspaceFolder}/extension/out/**/*.js"],
-    "preLaunchTask": "Build CodeTrace"
-  }, {
-    "name": "Run CodeTrace Demo",
-    "type": "extensionHost",
-    "request": "launch",
-    "args": ["--extensionDevelopmentPath=${workspaceFolder}/extension", "${input:demoPath}"],
-    "outFiles": ["${workspaceFolder}/extension/out/**/*.js"],
-    "preLaunchTask": "Build CodeTrace"
-  }],
-  "inputs": [{
-    "id": "demoPath",
-    "type": "promptString",
-    "description": "Path created with scripts/create-demo.py",
-    "default": "/tmp/codetrace-stage1-demo"
-  }]
+  "configurations": [
+    {
+      "name": "Run CodeTrace",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extension"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/extension/out/**/*.js"
+      ],
+      "preLaunchTask": "Build CodeTrace"
+    },
+    {
+      "name": "Run CodeTrace Demo",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extension",
+        "${input:demoPath}"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/extension/out/**/*.js"
+      ],
+      "preLaunchTask": "Build CodeTrace"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "demoPath",
+      "type": "promptString",
+      "description": "Exact Git root already registered with the running CodeTrace backend",
+      "default": "/tmp/codetrace-stage3b-demo"
+    }
+  ]
 }

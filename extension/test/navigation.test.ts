@@ -18,7 +18,7 @@ test('navigation confines paths to the canonical workspace and rejects symlink p
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('engine line positions are one-based and bounds are validated', () => {
+test('snapshot line positions are one-based and bounds are validated', () => {
   assert.equal(editorLine(1, 3), 0);
   assert.equal(editorLine(3, 3), 2);
   for (const line of [0, -1, 4, 1.5, NaN]) { assert.throws(() => editorLine(line, 3)); }

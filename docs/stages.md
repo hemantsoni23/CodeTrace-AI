@@ -10,7 +10,7 @@ The roadmap now targets a shared local Python backend, browser dashboard, editor
 | --- | --- | --- | --- |
 | 1. Workspace and changes | Trusted local workspace, Python stdio engine, scope-separated saved snapshots, diffs, and range navigation. | Existing [walkthrough](stage-1.md) and [verification](status.md). | Implementation complete and verified locally. |
 | 2. Shared backend | Explicit service lifecycle, versioned API, local authentication, migrations, repository registration, and CLI startup/health. | **2A:** service/configuration/authentication contract; **2B:** repository registry and change API. | 2A and 2B complete. |
-| 3. Dashboard and shared clients | Dashboard repository/change pages and an extension that connects to the same backend. | **3A:** dashboard shell and repository/change workflow; **3B:** migrate the extension from stdio to HTTP. | 3A complete; next: 3B. |
+| 3. Dashboard and shared clients | Dashboard repository/change pages and an extension that connects to the same backend. | **3A:** dashboard shell and repository/change workflow; **3B:** migrate the extension from stdio to HTTP. | 3A and 3B complete; next: 4A. |
 | 4. Offline review jobs | Persistent background review jobs, deterministic findings, evidence navigation, shared history, and feedback. | **4A:** worker/lifecycle and one AST rule; **4B:** dashboard and extension review flow; **4C:** history, feedback, retention, and deletion. | Planned. |
 | 5. Optional local AI | Explicit installed-model selection, bounded context, validated output, transparent failure, and measured real-model behaviour. | **5A:** provider integration/contract; **5B:** both-client controls and real-model verification. | Planned. |
 | 6. Code intelligence | Incremental file/symbol indexing and explainable lexical/structural retrieval beyond the diff. | **6A:** AST extraction/index jobs; **6B:** bounded retrieval, search, and context inspection. | Planned. |
@@ -53,7 +53,7 @@ The old six-stage roadmap is superseded. Offline review moves behind the shared-
 
 **Exit:** a user starts the service, authenticates, registers a trusted repository, and inspects its saved changes in the dashboard.
 
-**Completed locally:** same-origin React/TypeScript/Vite dashboard, generated API types, session restoration/expiry, repository management, scoped old/new hunks, stale handling, escaped source, responsive layout, and unit/backend/browser checks. See the [3A walkthrough](stage-3a.md) and [verification status](status.md). The extension still uses stdio until 3B.
+**Completed locally:** same-origin React/TypeScript/Vite dashboard, generated API types, session restoration/expiry, repository management, scoped old/new hunks, stale handling, escaped source, responsive layout, and unit/backend/browser checks. See the [3A walkthrough](stage-3a.md) and [verification status](status.md). The editor migration is now complete in 3B.
 
 ### 3B — extension migration
 
@@ -63,6 +63,8 @@ The old six-stage roadmap is superseded. Offline review moves behind the shared-
 - After HTTP parity tests pass, remove the stdio client/launcher path from the extension. Closing the editor must not stop the separately started backend.
 
 **Exit:** both clients use one backend and see the same repository and change data. The stdio prototype is superseded, not maintained as a second stateful review engine.
+
+**Completed locally:** HTTP-only extension with private token-file/loopback validation, canonical registration matching, shared generated API types, on-selection diff requests and fingerprints, local path/range checks, safe restart/auth diagnostics, and independent backend lifecycle. Actual backend/cookie-client parity, editor-host and installed-package checks are documented in the [3B walkthrough](stage-3b.md) and [verification status](status.md). The legacy stdio client/launcher/dispatcher/CLI and protocol-only tests are retired; the backend keeps the shared Git library.
 
 ### 4A–4C — offline vertical slice and history
 

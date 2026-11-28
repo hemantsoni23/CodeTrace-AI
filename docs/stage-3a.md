@@ -1,6 +1,6 @@
 # Checkpoint 3A: dashboard change inspection
 
-This checkpoint adds the browser repository/change workflow. The backend is version 0.4.0; API version 1 and database schema 1 are unchanged. Review jobs and editor HTTP integration are later checkpoints.
+This checkpoint adds the browser repository/change workflow. The backend is version 0.4.0; API version 1 and database schema 1 are unchanged. The editor HTTP migration is now implemented in [3B](stage-3b.md); review jobs remain planned.
 
 ## Start and connect
 
@@ -71,8 +71,8 @@ For frontend editing, use `npm --prefix dashboard run watch` and refresh the bac
 
 Include `dashboard/` source/configuration/lockfile/generated API types, the backend asset-serving changes/tests/version lock, setup/schema scripts, CI, and documentation. Generated browser dependencies, builds, reports, private state, and planning/agent files stay ignored. No service data or source snapshots belong in the commit.
 
-Limits: Python saved-source inspection only, no live filesystem polling, no review jobs/findings/model/index/provenance, and the editor still uses stdio. **Refresh repositories** reloads shared selection after another client changes it. Settings changes require explicit removal/re-registration. Source is rendered as escaped text and held in browser memory; developer tooling or the browser itself may retain data independently.
+Limits: Python saved-source inspection only, no live filesystem polling, no review jobs/findings/model/index/provenance, and no review jobs are available. **Refresh repositories** reloads shared selection after another client changes it. Settings changes require explicit removal/re-registration. Source is rendered as escaped text and held in browser memory; developer tooling or the browser itself may retain data independently.
 
 Suggested commit: `feat: add same-origin repository and changes dashboard`.
 
-Next checkpoint: **3B**, migrate the VS Code extension to the shared HTTP API after this checkpoint is tested and pushed by the owner.
+Follow [3B](stage-3b.md) to connect VS Code to the same service. Review-job implementation starts in 4A.

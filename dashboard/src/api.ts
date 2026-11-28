@@ -1,4 +1,4 @@
-import type { components } from './generated/api';
+import type { components } from '../../contracts/api';
 
 type Schemas = components['schemas'];
 export type Repository = Schemas['RepositoryRecord'];

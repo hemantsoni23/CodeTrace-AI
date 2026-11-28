@@ -1,6 +1,29 @@
 # Current status
 
-**Stage 1, Stage 2 (2A/2B), and checkpoint 3A are implemented.** Next is **3B: migrate the editor to the shared HTTP API**. The first end-to-end review milestone remains 4B; no review jobs, findings, model integration, indexing, feedback, or provenance are implemented in the current source tree.
+**Stages 1–3 (including 2A/2B and 3A/3B) are implemented.** Next is **4A: persistent review jobs and one deterministic AST rule**. The first end-to-end review milestone remains 4B; no review jobs, findings, model integration, indexing, feedback, or provenance are implemented in the current source tree.
+
+## Checkpoint 3B
+
+The extension is now an HTTP client of the shared local backend. It validates a fixed loopback origin and private token file, checks API/capability/instance compatibility, matches the exact canonical workspace to an existing registration, and makes read-only API requests. Metadata drives the tree; opening tracked source requires its fingerprint precondition. Local path and old/new line validation remain in place. Reconnect/configuration/workspace changes invalidate pending work; editor exit never owns service shutdown.
+
+Both TypeScript clients import `contracts/api.d.ts`, generated from the existing OpenAPI schema. No backend API route or database migration was added. The extension is 0.2.0; backend 0.4.0/API 1/schema 1 are unchanged. The stdio client, Python launcher/dispatcher/CLI, and protocol-only tests were removed after parity checks; `engine/` remains the backend's Git/snapshot library. Packaging includes no Python engine or credential.
+
+Verified locally on 28 November 2026:
+
+| Check | Result |
+| --- | --- |
+| Extension HTTP/navigation suite | 13 tests passed: address/credential boundaries, authentication, pagination/canonical matching, schema/bounds/redaction, cancellation/deadline, restart, alias rebinding, and navigation. |
+| Actual backend integration | Passed: cookie-authenticated and editor IDs/fingerprints, both scopes, stale preconditions, disconnect, restart/session revocation, persisted registration, and safe removal. |
+| Actual VS Code development host | Passed on 1.148.0 with an owned real backend: source-free metadata, matching cookie-client fingerprints, staged/unstaged diffs, new/deleted hunk navigation, untracked inspection, stale rejection, reconnect, final source/index unchanged, and backend ready after editor exit. |
+| Installed VSIX smoke | Passed for 0.2.0 in an isolated profile/extensions directory, including absence of an engine directory and the same editor checks. |
+| Backend regressions | 67 tests passed. |
+| Shared Git library | 19 repository tests passed; five legacy dispatcher/protocol tests were retired with their implementation, with transport coverage replaced by HTTP/integration/host tests. |
+| Dashboard regressions | 11 unit/component tests and 3 actual Chromium workflows passed; production build passed. |
+| Setup/contracts/package | Locked backend setup rebuilt the library without its obsolete CLI; shared type drift check, TypeScript compile, and HTTP-only VSIX packaging passed. |
+| Documentation/package contents | 18 Markdown files/links/fences, eight Mermaid diagrams, and ten API JSON examples checked. Packaged MIT license matches; no Python engine or credential is included. |
+| CI | Extension job now prepares the shared backend and runs API integration before host/package checks. Hosted execution is not claimed here. |
+
+The [3B walkthrough](stage-3b.md) contains manual checks, the concise stage summary, package validation, and remaining scope. The editor follows its selected workspace without mutating dashboard active selection. Already opened VS Code documents may retain source independently of cleared client maps. Full trust/multi-root/minimum-version/platform/accessibility matrices remain release work.
 
 ## Checkpoint 3A
 
@@ -22,13 +45,13 @@ Verified locally on 28 November 2026:
 | Documentation | Eight Mermaid diagrams and ten API JSON examples parsed; Markdown links/fences checked. |
 | CI | Dashboard install/contract/unit/build/browser job added; hosted execution is not claimed here. |
 
-See the [3A walkthrough](stage-3a.md) for manual testing. The extension continues using stdio until 3B. No review job or model integration is included. The source-checkout/editable-package setup is supported; standalone Python wheel distribution remains release work.
+See the [3A walkthrough](stage-3a.md) for manual testing. The extension subsequently moved to HTTP in 3B. No review job or model integration is included. The source-checkout/editable-package setup is supported; standalone Python wheel distribution remains release work.
 
 ## Checkpoint 2B
 
 The backend now has private SQLite migrations, repository registration with explicit trust, stored root/Git identity, multiple registrations, shared selection, paginated metadata, scope-separated snapshots, configurable exclusions/limits, and metadata-only removal. Change responses omit source; diff responses include bounded ephemeral content and an optional fingerprint precondition. CLI commands cover the same workflows plus offline database backup.
 
-The backend imports the existing engine as a local package; the extension still bundles the same source and uses stdio. No Git/review business logic is duplicated in clients. Database backups/rollback and removal semantics are documented; corrupt, unrecognised, or newer schemas are preserved rather than silently replaced.
+At 2B, the backend imported the engine as a local package and the extension bundled the same source over stdio. The latter path is now retired by 3B. No Git/review business logic is duplicated in clients. Database backups/rollback and removal semantics are documented; corrupt, unrecognised, or newer schemas are preserved rather than silently replaced.
 
 Verified locally on 28 November 2026:
 
@@ -55,7 +78,7 @@ The eight TypeScript tests and a fresh-download `npm run test:host` passed local
 
 ## Existing foundations
 
-Stage 1 implemented trusted editor selection, isolated Python stdio, staged/index versus saved/disk snapshots, diff/range navigation, exclusions/limits, and local packaging. Its original 22 Python tests, 8 TypeScript/process tests, development-host smoke, and installed-VSIX smoke passed at that checkpoint. The two additional shared-reader metadata tests now bring the engine suite to 24.
+Stage 1 implemented trusted editor selection, isolated Python stdio, staged/index versus saved/disk snapshots, diff/range navigation, exclusions/limits, and local packaging. Its original 22 Python tests, 8 TypeScript/process tests, development-host smoke, and installed-VSIX smoke passed at that checkpoint. Two additional shared-reader metadata tests brought the suite to 24 at 2B. After retiring five stdio/dispatcher tests in 3B, 19 shared-reader tests remain, alongside the new HTTP/host suites.
 
 Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lock files, typed API/schema, browser sessions, Origin/CSRF/Host checks, safe errors, and bounded requests. Its original 33 backend tests passed. Those authentication/lifecycle checks are retained in the expanded 2B suite. Registrations persist across restart; browser sessions do not.
 

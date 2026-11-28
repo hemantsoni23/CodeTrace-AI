@@ -5,14 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "codetrace-engine"
 version = "0.1.0"
-description = "Local change review engine for Python repositories"
+description = "Shared Git snapshot and path validation library for CodeTrace"
 license = {text = "MIT"}
 authors = [{name = "Hemant Soni"}]
 requires-python = ">=3.11"
 dependencies = []
-
-[project.scripts]
-codetrace = "codetrace.main:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

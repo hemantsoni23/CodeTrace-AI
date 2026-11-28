@@ -7,7 +7,6 @@ Scope = Literal["staged", "unstaged", "untracked"]
 MAX_FILES = 20
 MAX_FILE_BYTES = 512 * 1024
 MAX_CONTEXT_BYTES = 200 * 1024
-MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 
 
 @dataclass(frozen=True)

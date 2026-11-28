@@ -1,27 +1,28 @@
 # Architecture
 
-The platform target is a shared local backend with a browser dashboard, VS Code client, and CLI. Stage 1 supplies the stdio inspector; Stage 2 supplies the authenticated API, persisted repository registry, and scoped Git snapshots. Both use the same engine package but remain separate clients until the editor's HTTP migration. Checkpoint 3A adds the same-origin dashboard; review jobs remain planned.
+The browser dashboard, VS Code extension, and CLI now use one shared local backend. The backend owns authentication, trusted repository registrations, persistence, and bounded Git snapshots. Review jobs and AI analysis remain planned.
 
-## Current implementation: Stage 1
+## Shared inspection clients
 
 ```mermaid
 flowchart LR
-    UI[VS Code native change tree] -->|versioned JSON lines over stdio| Engine[Python engine]
-    Engine --> Git[Read-only Git metadata and blobs]
-    Engine --> Disk[Bounded saved-file reads]
-    Engine -->|ephemeral snapshots| UI
-    UI --> Diff[Read-only diff and range navigation]
+    Browser["Browser dashboard"] -->|session and CSRF| API["Loopback HTTP API"]
+    Editor["VS Code extension"] -->|private token file| API
+    CLI["Local CLI"] -->|private token file| API
+    API --> Registry[("Private SQLite registry")]
+    API --> Reader["Shared Git snapshot library"]
+    Reader --> Git["Read-only Git and saved source"]
+    API -->|ephemeral snapshots| Browser
+    API -->|ephemeral snapshots| Editor
+    Contract["Shared generated TypeScript contract"] -. types .-> Browser
+    Contract -. types .-> Editor
 ```
 
-The extension handles trust, workspace selection, interpreter settings, change display, and navigation. It starts a single Python child on an explicit command, with `-I` and an absolute bundled launcher. Repository modules and `PYTHONPATH` cannot replace engine imports. No shell is used to launch the engine.
+Stage 1 established the saved-change and editor-navigation behaviour. Its stdio client, launcher, dispatcher, engine CLI, and protocol-only tests were retired after 3B HTTP parity tests passed. The `engine/` package now supplies only the shared Git/snapshot library imported by the backend. See the [historical protocol](protocol.md) for the prototype contract.
 
-The engine is bound to the canonical repository root. It reads NUL-delimited Git raw metadata and blob objects. Staged changes compare HEAD with the index; a repository without an initial commit has an empty staged baseline. Unstaged changes compare the index with saved disk content. Untracked paths are listed separately and require explicit selection before reading.
+The reader is bound to a registered canonical root. It reads NUL-delimited Git metadata and blobs; staged compares HEAD with index, unstaged compares index with saved disk files, and untracked source requires explicit selection. No initial commit means an empty staged baseline. Exclusions, file/source limits, skip reasons, and old/new coordinates are shared across clients.
 
-External diff drivers, text-conversion filters, filesystem monitors, hooks, and lazy object fetching are disabled for engine commands. Missing local Git objects are not downloaded during inspection. The engine runs no repository code, tests, installs, or model calls. Git commands have a 15-second timeout and bounded output. Source snapshots have file-count, file-size, and total-context limits; unsupported content is flagged rather than silently analysed.
-
-The repository layer computes before/after snapshots, changed ranges, and display diffs. A scope/content fingerprint identifies the collected data. The extension opens those snapshots through a read-only content provider. New-side ranges navigate within the after snapshot; deleted ranges navigate within the before snapshot. Neither is assumed to match an unsaved editor buffer.
-
-Collection is performed off Python's event loop. Request handling is sequential. The extension correlates response IDs, bounds startup/request timeouts, and requires explicit restart after a crash. No database, HTTP listener, model provider, or whole-repository index is part of Stage 1.
+External diff drivers, text conversion, filesystem monitors, hooks, and lazy object fetching are disabled. Inspection executes no repository code, tests, installers, or model calls. Git commands are bounded and have a 15-second timeout; backend collection runs off the event loop under one inspection slot.
 
 ## Current implementation: Stage 2 service and registry
 
@@ -35,7 +36,7 @@ flowchart LR
     API --> DB[("Private SQLite registry")]
     DB --> Identity["Canonical root and identity checks"]
     Identity --> Reader["Shared Git and snapshot package"]
-    Editor["Existing stdio inspector"] --> Reader
+    Editor["HTTP editor client"] --> API
     Reader --> Git["Read-only Git and saved source"]
     Reader --> Snapshot["Ephemeral metadata and diff"]
     Snapshot --> API
@@ -66,6 +67,16 @@ Repository management uses the existing registry with explicit trust, pagination
 
 The [dashboard decision](decisions/0002-dashboard.md) explains build/authentication choices and the [walkthrough](stage-3a.md) covers setup and checks.
 
+## Current implementation: 3B editor
+
+The extension connects only from a trusted local workspace and validates an exact `http://127.0.0.1:<port>` address. Its Node HTTP client follows no redirects and uses no environment proxy. It reads a bounded user-owned private token file for authenticated requests; token values never enter settings, URLs, webviews, or logs. Version/capability and service-instance checks give explicit incompatibility/restart guidance.
+
+Canonical workspace matching scans paginated registrations and requires the exact registered root. The editor never silently registers a directory, starts/stops a service, or changes the dashboard's active selection. Metadata loads sequentially for the two tracked scopes; source is fetched on selection with a fingerprint precondition. Each navigation path is checked locally for traversal/symlink escape, and old/new line coordinates are bounded against the source snapshot.
+
+Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
+
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The backend remains 0.4.0/API 1/schema 1; the HTTP extension is 0.2.0. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+
 ## Target shared platform
 
 ```mermaid
@@ -86,9 +97,9 @@ flowchart LR
     Adapter["Opt-in provenance adapter"] -. recorded evidence .-> API
 ```
 
-The target diagram includes the implemented API/registry/dashboard and planned editor HTTP/review components. One explicitly started backend serves the dashboard and will also serve the editor. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery will be persisted.
+The target diagram includes the implemented API/registry/dashboard/editor and planned review components. One explicitly started backend serves both clients. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery will be persisted.
 
-The backend will bind to `127.0.0.1` on a configurable port. A restrictive local token file authenticates non-browser requests. The dashboard is served from the same origin and exchanges the entered token for an HTTP-only, same-site cookie; state-changing requests require origin checks and CSRF protection. Tokens never belong in URLs, logs, or browser storage. Unauthenticated health exposes minimal readiness only; detailed health is authenticated. No wildcard CORS or arbitrary unregistered review paths are accepted.
+The backend binds to `127.0.0.1` on a configurable port. A restrictive local token file authenticates non-browser requests. The dashboard is served from the same origin and exchanges the entered token for an HTTP-only, same-site cookie; state-changing requests require origin checks and CSRF protection. Tokens never belong in URLs, logs, or browser storage. Unauthenticated health exposes minimal readiness only; detailed health is authenticated. No wildcard CORS or arbitrary unregistered review paths are accepted.
 
 SQLite currently holds registrations and active selection. Future migrations add jobs/reviews/findings, feedback, retention settings, file/symbol index metadata, provenance evidence, and evaluation datasets/runs. Canonical roots stay local; source references use repository-relative paths. Full source, diffs, prompts, and transcripts are not retained by default. Future finding excerpts and metadata still require disclosure and deletion controls.
 
@@ -96,9 +107,9 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 
 ## Migration checkpoints
 
-1. **2A–2B complete:** the backend, CLI, API/authentication, migrations, and repository registry exist. Both inspection transports reuse the engine package.
+1. **2A–2B complete:** the backend, CLI, API/authentication, migrations, and repository registry exist. The backend reuses the engine package.
 2. **3A complete:** `dashboard/` provides the same-origin authentication/repository/change workflow.
-3. **3B:** replace the extension's process transport with an authenticated HTTP client after shared-contract and navigation parity tests pass. Move reusable Python services into the backend package, update setup/imports/tests, and retire the extension-bundled launcher/stdio path. The editor no longer owns backend shutdown.
+3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
 4. **4A–4B:** add persistent review jobs and the first deterministic finding visible from both clients. This completes the new first end-to-end milestone.
 
 Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented; review/evaluation functionality remains planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.

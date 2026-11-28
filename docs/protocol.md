@@ -1,6 +1,6 @@
 # Engine protocol v1 — Stage 1
 
-This documents the current extension's stdio prototype only. A separate versioned loopback [HTTP API](api.md) now implements 2A service/authentication endpoints. Repository routes follow in 2B and extension transport migration in 3B; see the [stage plan](stages.md). The current extension package continues to use this protocol independently of the backend.
+**Historical reference, retired in 3B.** The extension and backend now use the versioned loopback [HTTP API](api.md). The stdio client, launcher, dispatcher, engine CLI, and their protocol-only tests have been removed after HTTP parity verification. These shapes describe Stage 1 for architectural history and are not supported runtime endpoints.
 
 Transport is UTF-8 newline-delimited JSON over local stdio. Stdout contains protocol messages only; diagnostics use stderr. Lines are capped at 4 MiB. An oversized request receives an error and ends the session; the extension terminates an engine emitting malformed or oversized output.
 
