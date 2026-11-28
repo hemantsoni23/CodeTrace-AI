@@ -45,10 +45,12 @@ For the actual editor integration test:
 
 ```sh
 cd extension
-CODETRACE_VSCODE_EXECUTABLE='/Applications/Visual Studio Code.app/Contents/MacOS/Code' npm run test:host
+npm run test:host
 ```
 
-To validate a packaged copy, run `npm run package`, then repeat that command with `CODETRACE_VSIX=codetrace-local-review-0.1.0.vsix` as an additional environment variable. The package is installed only in a disposable test profile.
+This downloads the test editor used by CI. To use an installed macOS editor, prefix the command with `CODETRACE_VSCODE_EXECUTABLE='/Applications/Visual Studio Code.app/Contents/MacOS/Code'`.
+
+To validate a packaged copy, run `npm run package`, then repeat the host test with both `CODETRACE_VSCODE_EXECUTABLE` and `CODETRACE_VSIX=codetrace-local-review-0.1.0.vsix` set. The package is installed only in a disposable test profile.
 
 ## Checkpoint contents
 

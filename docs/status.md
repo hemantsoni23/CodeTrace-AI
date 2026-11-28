@@ -25,6 +25,12 @@ Verified locally on 28 November 2026:
 
 The [API reference](api.md) covers every implemented endpoint and request/response contract. Use the [2B walkthrough](stage-2b.md) to test registration, inspection, restart, backup, and removal. The [database guide](database.md) describes failure/rollback handling.
 
+## Extension CI launch fix
+
+The macOS extension job failed before startup because `@vscode/test-electron` 2.5.2 expected `Contents/MacOS/Electron`; current VS Code bundles use `Contents/MacOS/Code`. The dependency and npm lockfile now select 3.1.0, which resolves the executable from the app bundle metadata ([upstream fix](https://github.com/microsoft/vscode-test/issues/349)). CI already uses the required Node 22.
+
+The eight TypeScript tests and a fresh-download `npm run test:host` passed locally with VS Code 1.148.0 on macOS arm64, without an executable override. The smoke covered scopes, diff/hunk navigation, untracked inspection, restart, and unchanged source/index content. A clean `npm ci` and VSIX packaging also passed. The updated hosted workflow still needs to run after the owner pushes this fix.
+
 ## Existing foundations
 
 Stage 1 implemented trusted editor selection, isolated Python stdio, staged/index versus saved/disk snapshots, diff/range navigation, exclusions/limits, and local packaging. Its original 22 Python tests, 8 TypeScript/process tests, development-host smoke, and installed-VSIX smoke passed at that checkpoint. The two additional shared-reader metadata tests now bring the engine suite to 24.

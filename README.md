@@ -159,10 +159,12 @@ Real editor integration test on macOS:
 
 ```sh
 cd extension
-CODETRACE_VSCODE_EXECUTABLE='/Applications/Visual Studio Code.app/Contents/MacOS/Code' npm run test:host
+npm run test:host
 ```
 
-The editor test uses a disposable profile and repository. It checks scope contents, diff display, range navigation, untracked inspection, restart, and unchanged source/index content. Without an executable override, the runner downloads a test editor.
+The editor test downloads a test editor, matching CI, and uses a disposable profile and repository. It checks scope contents, diff display, range navigation, untracked inspection, restart, and unchanged source/index content. The test runner supports current macOS app bundles whose executable is named `Code`.
+
+To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applications/Visual Studio Code.app/Contents/MacOS/Code'` before `npm run test:host`.
 
 ## Delivery checkpoints
 
