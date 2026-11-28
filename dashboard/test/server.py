@@ -1,0 +1,52 @@
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+import uvicorn
+from codetrace_backend.app import create_app
+from codetrace_backend.config import Settings
+
+
+def repository(root: Path) -> None:
+    root.mkdir()
+    environment = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+
+    def git(*arguments):
+        subprocess.run(
+            ["git", "-C", str(root), *arguments], env=environment, check=True
+        )
+
+    git("init", "-q")
+    (root / "sample.py").write_text("value = 1\n")
+    git("add", "sample.py")
+    (root / "sample.py").write_text('value = "<img src=x onerror=alert(1)>"\n')
+    (root / "new helper.py").write_text("helper = 3\n")
+    (root / "readme.txt").write_text("Unsupported file fixture.\n")
+    git("add", "readme.txt")
+
+
+with tempfile.TemporaryDirectory(prefix="codetrace-dashboard-") as temporary:
+    root = Path(temporary)
+    first, second = root / "first repo", root / "second repo"
+    repository(first)
+    repository(second)
+    fixture = Path(
+        os.environ.get("CODETRACE_E2E_FIXTURE", "test-results/workspace.json")
+    )
+    fixture.parent.mkdir(parents=True, exist_ok=True)
+    fixture.write_text(json.dumps({"first": str(first), "second": str(second)}))
+    settings = Settings(
+        root / "state", port=int(os.environ.get("CODETRACE_E2E_PORT", "8899"))
+    )
+    uvicorn.run(
+        create_app(settings, "e" * 43),
+        host="127.0.0.1",
+        port=settings.port,
+        access_log=False,
+        proxy_headers=False,
+        log_level="warning",
+    )

@@ -27,3 +27,11 @@ Browser session IDs and CSRF secrets are held in bounded process memory, with ha
 To remove service state, first stop that service and then remove only its configured data directory. For token rotation, stop all clients/service, remove its `access.token`, and explicitly restart; old credentials and browser sessions then fail. Do not delete state while the service is running. No repository files are involved in service-state deletion.
 
 Future review/history/index/provenance workflows will add their own retention/deletion rules and optional loopback model calls. Their data handling will be documented when implemented. The no-network/no-storage description above applies specifically to the Stage 1 inspector, not the backend's local HTTP and registration/credential metadata.
+
+## Stage 3A dashboard
+
+The backend serves built browser assets locally, with no CDN, analytics, remote fonts, or browser-facing development server. The public shell contains no source, repository paths, or credentials. A restrictive same-origin content policy prevents inline scripts and remote connections; repository data still requires an authenticated API request.
+
+The dashboard exchanges an entered token for the existing session cookie, clears the form on submission, and keeps CSRF only in memory. It uses neither localStorage nor sessionStorage for credentials, selection, or source. Reload restores CSRF through same-origin session inspection; expiry/restart returns to the connection form and unmounts the source view. Signing out revokes the session but does not stop the service.
+
+Source is escaped text. Changing scope/repository, refreshing, or leaving the page discards the old diff from the view. Pending reads are cancelled when selections change. Browser developer tools, clipboard actions, screenshots, or browser internals can retain data independently; this is not a guarantee of forensic erasure. Database backups retain the registration semantics described above.

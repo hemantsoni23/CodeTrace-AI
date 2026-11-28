@@ -2,13 +2,13 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** the VS Code change inspector and Stage 2's local backend/CLI with authenticated repository registration, private SQLite metadata, scoped change/diff APIs, and backup. The editor still uses its stdio engine; both paths share the same Git/snapshot package. The dashboard, review jobs, indexing, and AI review are later checkpoints.
+**Available now:** a browser dashboard, the VS Code change inspector, and a local backend/CLI with authenticated repository registration, private SQLite metadata, scoped change/diff APIs, and backup. The dashboard uses the shared API; the editor still uses its stdio engine until checkpoint 3B. Review jobs, indexing, and AI review are planned.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
 ## Architecture roadmap
 
-The diagram shows the **target platform**. The API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Dashboard/editor HTTP integration, jobs, review, and indexing remain planned.
+The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Editor HTTP integration, jobs, review, and indexing remain planned.
 
 ```mermaid
 flowchart LR
@@ -29,6 +29,42 @@ flowchart LR
 ```
 
 The service is started explicitly, binds only to `127.0.0.1`, and reads only explicitly registered trusted roots. Registration/selection metadata persists locally; source and diff snapshots do not. The Stage 1 extension remains a separate client until its HTTP migration.
+
+## Try the dashboard
+
+Requires Python 3.11+, [uv](https://docs.astral.sh/uv/getting-started/installation/), Git, and Node.js 22.12+ (Node 22 LTS recommended). From the project root:
+
+```sh
+sh scripts/setup-backend.sh
+sh scripts/setup-dashboard.sh
+python3 scripts/create-demo.py /tmp/codetrace-stage3a-demo
+backend/.venv/bin/codetrace-server start --data-dir /tmp/codetrace-stage3a
+```
+
+Open **http://127.0.0.1:8765/**. Paste the contents of the private `access.token` file at the location printed by the service. Register `/tmp/codetrace-stage3a-demo`, check the trust acknowledgement, then inspect staged, unstaged, and explicitly selected untracked files. Removing a registration keeps repository files on disk.
+
+The built React dashboard is served by the backend; there is one running service and no development CORS exception. Session restoration uses an HTTP-only cookie and memory-only CSRF. Collection notes and stale-snapshot errors are visible. See the [dashboard walkthrough](docs/stage-3a.md) for expected output and manual checks.
+
+```mermaid
+sequenceDiagram
+    actor Developer
+    participant Browser as Dashboard
+    participant API as Same-origin backend
+    participant DB as Local registry
+    Developer->>API: Start service explicitly
+    Browser->>API: Load built dashboard
+    Developer->>Browser: Enter local token
+    Browser->>API: Exchange token for session
+    API-->>Browser: HTTP-only cookie and memory-only CSRF
+    Developer->>Browser: Register a root with explicit trust
+    Browser->>API: Register and select repository
+    API->>DB: Persist canonical identity and selection
+    Browser->>API: Request scoped change metadata
+    API-->>Browser: Paths, skips, and snapshot fingerprint
+    Developer->>Browser: Select a file
+    Browser->>API: Request diff with fingerprint precondition
+    API-->>Browser: Old/new hunks or refresh-required error
+```
 
 ## Try the local backend
 
@@ -151,9 +187,16 @@ backend/.venv/bin/ruff format --check backend
 backend/.venv/bin/python -m unittest discover -s backend/tests -v
 PYTHONPATH=engine/src python3 -m unittest discover -s engine/tests -v
 npm --prefix extension test
+npm --prefix dashboard run api:check
+npm --prefix dashboard test
+npm --prefix dashboard run build
+npm --prefix dashboard exec -- playwright install chromium
+npm --prefix dashboard run test:e2e
 ```
 
 Backend tests use temporary loopback services and synthetic Git repositories for trust/registration, scope correctness, persistence, safe removal, migrations, backup, concurrency, and lifecycle. They never run repository code or commit changes. API tests also cover authentication, safe errors, and request/response bounds.
+
+Dashboard tests cover API credentials/CSRF, escaped source, stale and late responses, and untracked opt-in. Chromium integration tests exercise the built dashboard against a disposable backend, including reload, session expiry, removal, keyboard access, and a mobile viewport. They use port 8899 by default; set `CODETRACE_E2E_PORT` if it is occupied. Browser installation is a development/test step, not an application requirement.
 
 Real editor integration test on macOS:
 
@@ -171,8 +214,8 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | Stage | Outcome | Progress |
 | --- | --- | --- |
 | 1 | Workspace and saved-change inspection | Implemented and verified locally. |
-| 2 | Authenticated local backend, migrations, repository API, CLI start/health | 2A and 2B implemented and verified locally; next is dashboard checkpoint 3A. |
-| 3 | Dashboard changes workflow and extension migration to the shared API | Planned. |
+| 2 | Authenticated local backend, migrations, repository API, CLI start/health | 2A and 2B implemented and verified locally. |
+| 3 | Dashboard changes workflow and extension migration to the shared API | 3A dashboard implemented; next is 3B editor HTTP migration. |
 | 4 | Persistent review jobs, offline findings, shared history and feedback | Planned; the first end-to-end platform milestone finishes at 4B. |
 | 5 | Optional validated local-model review | Planned. |
 | 6 | Incremental indexing and explainable related-context retrieval | Planned. |
@@ -182,7 +225,7 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 
 Each stage is split into small runnable checkpoints in the [delivery plan](docs/stages.md). Focused tests accompany implementation; the broader evaluation milestone follows the review/context work. The roadmap is estimated at 12–16 working weeks, with actual duration dependent on implementation and validation. No accuracy or performance claims are made before measurement.
 
-The two setup paths are explicit: `setup-backend.sh` prepares the locked API environment; `setup-dev.sh` prepares the existing extension. Dashboard startup instructions will follow when usable. README features, commands, and Mermaid diagrams are updated at each checkpoint to reflect implemented behaviour.
+Setup is explicit: `setup-backend.sh` prepares the locked API environment; `setup-dashboard.sh` builds the browser assets after backend setup; `setup-dev.sh` prepares the existing extension. README features, commands, and Mermaid diagrams are updated at each checkpoint to reflect implemented behaviour.
 
 ## Local package
 

@@ -3,6 +3,7 @@ import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Request, Response
@@ -14,6 +15,7 @@ from . import __version__
 from .auth import COOKIE_NAME, AuthManager, BrowserSession
 from .boundary import RequestBoundary, error_response
 from .config import Settings
+from .dashboard import mount_dashboard
 from .errors import ServiceError
 from .repositories import RepositoryService, repository_router
 from .schemas import ErrorResponse, Health, ServiceStatus, SessionCreate, SessionResult, StopResult
@@ -33,6 +35,7 @@ def create_app(
     instance_id: str | None = None,
     shutdown: Callable[[], None] | None = None,
     on_ready: Callable[[], None] | None = None,
+    dashboard_directory: Path | None = None,
 ) -> FastAPI:
     auth = AuthManager(token, settings)
     instance = instance_id or str(uuid4())
@@ -191,6 +194,7 @@ def create_app(
         return StopResult()
 
     app.include_router(repository_router(repositories, authenticate, authenticate_write))
+    mount_dashboard(app, dashboard_directory)
     generated_schema = app.openapi
 
     def openapi():

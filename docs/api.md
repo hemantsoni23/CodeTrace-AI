@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **2B**, including addresses, authentication, request bodies, query parameters, responses, and errors. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **3A**, including addresses, authentication, request bodies, query parameters, responses, and errors. The dashboard reuses the 15 existing API operations. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **2B**, 
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.3.0` |
+| Service version | `0.4.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -87,7 +87,13 @@ All paths below are relative to `http://127.0.0.1:8765` unless the port is overr
 | GET | `/api/v1/repositories/{repository_id}/changes` | 200 | Scoped change metadata, without source. |
 | GET | `/api/v1/repositories/{repository_id}/diff` | 200 | Bounded source snapshots and diff/hunks. |
 
-Only health is public. Session creation/inspection use their special browser proofs; other endpoints require bearer or session authentication. Every `{repository_id}` is a UUID returned by registration; invalid UUID syntax produces 422. Read requests have no JSON body. Mutations without a documented body require no body.
+Within `/api/v1`, only health is public. Session creation/inspection use their special browser proofs; other endpoints require bearer or session authentication. Every `{repository_id}` is a UUID returned by registration; invalid UUID syntax produces 422. Read requests have no JSON body. Mutations without a documented body require no body.
+
+### Dashboard documents
+
+`GET http://127.0.0.1:8765/` returns the public built HTML shell (200, `text/html`), and `GET /assets/{path}` returns its public static JS/CSS assets (200 with the corresponding content type). Neither accepts a JSON body or credentials. The shell contains no credentials or repository data; repository API calls still require authentication. HEAD is supported for static assets. Missing assets return 404; a missing dashboard build returns 503 `DASHBOARD_NOT_BUILT` with the setup command. Unsupported document paths return 404 rather than masking API errors with HTML.
+
+Host/Origin checks apply to documents too. The shell/assets use `Cache-Control: no-store`, `Cross-Origin-Resource-Policy: same-origin`, and a CSP allowing only same-origin scripts, styles, images, and connections, with inline script, framing, base URLs, and foreign form targets blocked. API responses retain their stricter `default-src 'none'` policy. Static files cannot follow symlinks outside the build directory. These document routes are excluded from API OpenAPI; browser API types are generated from the authenticated API contract.
 
 ## Service endpoints
 
@@ -120,7 +126,7 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.3.0",
+  "service_version": "0.4.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
   "capabilities": ["service", "sessions", "repositories", "changes"],

@@ -1,0 +1,111 @@
+import type { components } from './generated/api';
+
+type Schemas = components['schemas'];
+export type Repository = Schemas['RepositoryRecord'];
+export type RepositoryDetail = Schemas['RepositoryDetail'];
+export type RepositoryCreate = Schemas['RepositoryCreate'];
+export type Changes = Schemas['ChangesResponse'];
+export type Diff = Schemas['DiffResponse'];
+export type DiffFile = Schemas['DiffFile'];
+export type Scope = Changes['scope'];
+export type Status = Schemas['ServiceStatus'];
+type Session = Schemas['SessionResult'];
+
+export class ApiError extends Error {
+  constructor(public code: string, message: string, public status = 0, public requestId?: string) {
+    super(message);
+  }
+}
+
+export class ApiClient {
+  private csrf: string | null = null;
+
+  clearSession() { this.csrf = null; }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const headers = new Headers(init.headers);
+    if (init.body) headers.set('Content-Type', 'application/json');
+    if (this.csrf) headers.set('X-CSRF-Token', this.csrf);
+    const timeout = AbortSignal.timeout(15_000);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    let response: Response;
+    try {
+      response = await fetch(`/api/v1${path}`, { ...init, headers, signal,
+        credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      throw new ApiError('SERVICE_UNAVAILABLE', 'Cannot reach the local service. Check its terminal, then retry.');
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new ApiError(payload?.error?.code ?? 'HTTP_ERROR',
+        payload?.error?.message ?? 'The service could not complete this request.', response.status,
+        payload?.error?.request_id);
+    }
+    if (response.status === 204) return undefined as T;
+    try { return await response.json() as T; }
+    catch { throw new ApiError('INVALID_RESPONSE', 'The service returned an unreadable response.'); }
+  }
+
+  async health() {
+    const health = await this.request<Schemas['Health']>('/health');
+    if (health.service !== 'codetrace' || health.api_version !== 1 || health.status !== 'ready') {
+      throw new ApiError('API_VERSION_UNSUPPORTED', 'This dashboard needs CodeTrace API version 1.');
+    }
+    return health;
+  }
+
+  async restore() {
+    const session = await this.request<Session>('/session/inspect', { method: 'POST' });
+    this.csrf = session.csrf_token;
+  }
+
+  async signIn(token: string) {
+    const session = await this.request<Session>('/session', { method: 'POST', body: JSON.stringify({ token }) });
+    this.csrf = session.csrf_token;
+  }
+
+  async signOut() {
+    await this.request<void>('/session', { method: 'DELETE' });
+    this.clearSession();
+  }
+
+  async status() {
+    const status = await this.request<Status>('/status');
+    if (status.api_version !== 1) throw new ApiError('API_VERSION_UNSUPPORTED', 'This dashboard needs CodeTrace API version 1.');
+    return status;
+  }
+
+  repositories(offset = 0) {
+    return this.request<Schemas['RepositoryPage']>(`/repositories?limit=50&offset=${offset}`);
+  }
+  active() { return this.request<Schemas['ActiveRepository']>('/repositories/active'); }
+  select(repository_id: string) {
+    return this.request<Schemas['ActiveRepository']>('/repositories/active', {
+      method: 'PUT', body: JSON.stringify({ repository_id }),
+    });
+  }
+  register(payload: RepositoryCreate) {
+    return this.request<RepositoryDetail>('/repositories', { method: 'POST', body: JSON.stringify(payload) });
+  }
+  remove(id: string) { return this.request<void>(`/repositories/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
+  detail(id: string, signal?: AbortSignal) {
+    return this.request<RepositoryDetail>(`/repositories/${encodeURIComponent(id)}`, { signal });
+  }
+  changes(id: string, scope: Scope, signal?: AbortSignal) {
+    return this.request<Changes>(`/repositories/${encodeURIComponent(id)}/changes?scope=${scope}`, { signal });
+  }
+  diff(id: string, scope: Scope, hash: string | null, filePath?: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ scope });
+    if (hash) query.set('snapshot_hash', hash);
+    if (filePath) query.set('path', filePath);
+    return this.request<Diff>(`/repositories/${encodeURIComponent(id)}/diff?${query}`, { signal });
+  }
+}
+
+export function errorText(error: unknown): string {
+  if (error instanceof ApiError) {
+    return `${error.message}${error.requestId ? ` Request: ${error.requestId}` : ''}`;
+  }
+  return 'Something went wrong. Retry the action.';
+}

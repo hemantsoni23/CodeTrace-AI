@@ -1,6 +1,28 @@
 # Current status
 
-**Stage 1 and Stage 2 (2A/2B) are implemented.** Next is **3A: the same-origin dashboard repository/change workflow**. The first end-to-end review milestone remains 4B; no review jobs, findings, model integration, indexing, feedback, or provenance are implemented in the current source tree.
+**Stage 1, Stage 2 (2A/2B), and checkpoint 3A are implemented.** Next is **3B: migrate the editor to the shared HTTP API**. The first end-to-end review milestone remains 4B; no review jobs, findings, model integration, indexing, feedback, or provenance are implemented in the current source tree.
+
+## Checkpoint 3A
+
+The same-origin React dashboard now supports connection/session restoration, authenticated service status, explicit repository trust, paginated registration lists, shared selection, metadata-only removal, registration settings, saved-change scopes, old/new hunk navigation, collection notes, and fingerprint-based stale rejection. Untracked source is read only after explicit selection. Pending reads are cancelled on selection changes; expired sessions discard the workspace. Source is escaped text and is not written to browser storage.
+
+The backend serves the built shell/assets with same-origin CSP and host/origin checks; the API retains its stricter CSP. Missing builds do not disable API/CLI usage. Generated TypeScript contracts come from backend OpenAPI and are checked for drift. Setup and frontend watch builds use the same backend origin; no CORS exception or second browser-facing server was added.
+
+Verified locally on 28 November 2026:
+
+| Check | Result |
+| --- | --- |
+| Backend regression suite | All 67 tests passed, including six dashboard hosting/boundary cases. |
+| Dashboard unit/component suite | 11 tests passed: credential/CSRF handling, API version/network errors, path encoding, escaped source, stale/late responses, untracked opt-in, and session-expiry propagation. |
+| Browser integration | 3 Chromium tests passed against a real disposable backend: registration, both tracked scopes, skips, untracked selection, stale refresh, switching/removal, reload/logout/expiry, keyboard skip link, and 390px layout bounds. |
+| Visual check | Native browser inspection of the demo diff and the generated mobile screenshot completed. |
+| Setup/build | Backend locked setup and dashboard clean npm install/type check/production build passed. |
+| API contracts | Generated browser types match backend OpenAPI; the existing 15 API operations are unchanged. |
+| Backend lint/formatting | Ruff passed, including schema export and browser fixture scripts. |
+| Documentation | Eight Mermaid diagrams and ten API JSON examples parsed; Markdown links/fences checked. |
+| CI | Dashboard install/contract/unit/build/browser job added; hosted execution is not claimed here. |
+
+See the [3A walkthrough](stage-3a.md) for manual testing. The extension continues using stdio until 3B. No review job or model integration is included. The source-checkout/editable-package setup is supported; standalone Python wheel distribution remains release work.
 
 ## Checkpoint 2B
 
@@ -39,7 +61,7 @@ Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lo
 
 ## Environment and limitations
 
-Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.3.0 with API version 1 and database schema 1. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.4.0 with API version 1 and database schema 1. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.
@@ -47,6 +69,7 @@ Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code
 - Registration config is fixed at creation; changing it currently requires explicit removal/re-registration. Active selection is shared state, while inspection routes always use an explicit repository ID.
 - Filesystem edits can race collection. Fingerprints identify collected input and can reject stale subsequent diff requests; they are not an atomic filesystem snapshot or proof of authorship.
 - In-flight reads may complete after metadata removal. Backup copies retain historical registration metadata until separately deleted.
-- Manual keyboard, theme, multi-root, untrusted-workspace UX, additional platforms, and independent security review remain release work.
+- Basic dashboard keyboard and mobile checks passed. Full accessibility/theme audits, editor multi-root/untrusted-workspace UX, additional platforms, and independent security review remain release work.
+- Dashboard filesystem/selection updates require explicit refresh. Chromium was tested; other browser engines remain unverified.
 
 No project files have been staged, committed, pushed, or published by the implementation agent.

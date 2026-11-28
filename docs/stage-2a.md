@@ -21,7 +21,7 @@ backend/.venv/bin/codetrace-server health --public --data-dir /tmp/codetrace-sta
 backend/.venv/bin/codetrace-server schema --data-dir /tmp/codetrace-stage2a
 ```
 
-Detailed health should show API version `1`, current service version `0.3.0`, an instance ID, and implemented capabilities. Database is ready with schema version 1 and a registration count; model is `not_configured`. Public health returns only CodeTrace identity, readiness, and API version. The schema command reads the private token automatically.
+Detailed health should show API version `1`, current service version `0.4.0`, an instance ID, and implemented capabilities. Database is ready with schema version 1 and a registration count; model is `not_configured`. Public health returns only CodeTrace identity, readiness, and API version. The schema command reads the private token automatically.
 
 You can also open [minimal public health](http://127.0.0.1:8765/api/v1/health) in a browser. There is no dashboard or interactive API explorer yet. Opening `/api/v1/status` directly without authentication should return a structured 401 error.
 

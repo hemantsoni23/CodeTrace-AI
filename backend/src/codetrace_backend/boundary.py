@@ -7,6 +7,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .config import Settings
+from .dashboard import DASHBOARD_CSP
 from .errors import ServiceError
 
 log = logging.getLogger(__name__)
@@ -48,6 +49,9 @@ class RequestBoundary:
                 headers = {
                     key.lower().encode(): value.encode() for key, value in SECURITY_HEADERS.items()
                 }
+                if scope["path"] == "/" or scope["path"].startswith("/assets/"):
+                    headers[b"content-security-policy"] = DASHBOARD_CSP.encode()
+                    headers[b"cross-origin-resource-policy"] = b"same-origin"
                 headers[b"x-request-id"] = request_id.encode()
                 message["headers"] = [
                     (k, v) for k, v in message["headers"] if k.lower() not in headers

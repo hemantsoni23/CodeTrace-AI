@@ -1,8 +1,8 @@
 # Setup
 
-Development requires Python 3.11+, Git, Node.js 22+, and VS Code 1.95+. Initial verification targets macOS. Remote and virtual workspaces are unsupported.
+Development requires Python 3.11+, Git, Node.js 22.12+ (22 LTS recommended), and VS Code 1.95+ for the extension. Initial verification targets macOS. Remote and virtual workspaces are unsupported.
 
-There are two independently runnable components during migration: the Stage 1 stdio inspector and the Stage 2 HTTP service. The extension still uses the former; it does not start, stop, or authenticate to the backend yet.
+There are two independently runnable components during migration: the Stage 1 stdio inspector and the HTTP service with its built dashboard. The extension still uses stdio; it does not start, stop, or authenticate to the backend yet.
 
 ## Backend and CLI
 
@@ -14,11 +14,21 @@ Defaults: port `8765`; on macOS, `~/Library/Application Support/CodeTrace`; on o
 
 The first successful start creates a token and initialises the private SQLite database before readiness. Discovery metadata identifies the running port/instance, not an authentication secret. Reusing a data directory starts with the same token and fresh browser sessions, while registrations/selection persist. `stop` requests authenticated shutdown and never signals a stored PID. A crash releases the operating-system lock; explicit restart replaces stale discovery. Conflicts and unavailable services produce actionable CLI error codes.
 
-The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkthrough](stage-2b.md) covers registering, inspecting, switching, backing up, and removing repositories. The [API reference](api.md) documents all implemented requests and responses, including the cookie/CSRF flow for the later dashboard. There is no dashboard UI yet.
+The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkthrough](stage-2b.md) covers registering, inspecting, switching, backing up, and removing repositories. The [API reference](api.md) documents all implemented requests and responses, including the dashboard cookie/CSRF flow.
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension continues to bundle this same engine source when built.
 
 For an existing 2A data directory, stop the previous process before upgrading, rerun setup, and restart. Its first 2B start adds schema 1 without deleting the access token. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+
+## Dashboard
+
+After backend setup, run `sh scripts/setup-dashboard.sh`. It installs the locked browser dependencies, checks generated API types against the backend schema, and builds assets into `backend/src/codetrace_backend/dashboard_dist/`. This generated directory is ignored. A fresh checkout must build it; without it, `/` returns an actionable 503 while the API/CLI remain usable.
+
+Start the backend explicitly and open its exact printed `http://127.0.0.1:<port>/` address. Open the private `access.token` file locally and paste its contents into the connection form. The dashboard never stores the token or CSRF secret in browser storage. Use the [3A walkthrough](stage-3a.md) for registration, diff, stale-snapshot, and removal checks.
+
+For frontend editing, run `npm --prefix dashboard run watch` alongside the backend, then refresh the browser after each rebuild. There is no second browser-facing development server or CORS exception. After a backend contract change, run `npm --prefix dashboard run api:generate`, review the generated type diff, then rebuild. CI checks contract drift.
+
+For browser tests, run `npm --prefix dashboard exec -- playwright install chromium`, then `npm --prefix dashboard run test:e2e`. The harness owns a disposable backend and synthetic repositories; do not point it at a normal service or repository. Its default port is 8899, configurable with `CODETRACE_E2E_PORT`. Generated reports and builds are ignored.
 
 ## Existing extension
 
