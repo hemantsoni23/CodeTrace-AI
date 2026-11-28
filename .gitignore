@@ -217,6 +217,8 @@ CODEX.md
 .codex/
 .aws/
 /.local-checkpoints/
+access.token
+.codetrace/
 
 # Extension dependencies and local artifacts
 node_modules/

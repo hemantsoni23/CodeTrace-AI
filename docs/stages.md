@@ -1,16 +1,122 @@
 # Delivery stages
 
-Each stage ends at a runnable checkpoint with a short report: what works, verification performed, remaining gaps, relevant files, and a suggested commit message. The project owner commits and pushes manually.
+Each checkpoint must be runnable and independently reviewable. Its handoff records the outcome, changed files, verification, manual test steps, remaining gaps, and a suggested commit message. The project owner commits and pushes manually. End an iteration at its checkpoint rather than implementing several stages at once.
 
-| Stage | Outcome | Status |
-| --- | --- | --- |
-| 1. Workspace and changes | Trusted local workspace, Python stdio engine, staged/unstaged file lists, snapshot diffs, and range navigation. | Implementation complete; ready for owner test/push. See [walkthrough](stage-1.md) and [verification](status.md). |
-| 2. Offline review | AST findings, evidence validation, cancellable runs, SQLite history, feedback, and deletion. | Next stage. |
-| 3. Tests and evaluation | Broader unit/integration coverage, labelled fixtures, measured findings/misses, and reproducible reports. | Planned after a substantial review implementation. |
-| 4. Local AI review | An explicitly selected installed local model, validated output, clear provider failures, and measured real-model behaviour. | Planned. |
-| 5. Recorded provenance | Distinct user labels and recorded agent evidence, neutral event schema, and a verified opt-in adapter. | Planned; Codex is the first candidate, with model identity recorded only when observed. |
-| 6. Portfolio release | Manual UX checks, dependency notices, screenshots/demo, clean-profile installation, and concise setup/evaluation documentation. | Planned. |
+The roadmap now targets a shared local Python backend, browser dashboard, editor extension, and CLI. The spec's 12–16 week estimate is planning guidance, not a deadline. Stage 1 remains the completed extension/inspection foundation; it is not the new platform's first end-to-end milestone. That milestone finishes at **4B** below.
 
-Stage 1 includes focused foundation tests and local packaging so its behaviour can be tried independently. This does not replace the broader testing/evaluation milestone or make the project a finished AI reviewer.
+## Roadmap
 
-Suggested Stage 1 commit message: `feat: add local workspace and change inspection`.
+| Stage | Deliverable | Checkpoints | Status |
+| --- | --- | --- | --- |
+| 1. Workspace and changes | Trusted local workspace, Python stdio engine, scope-separated saved snapshots, diffs, and range navigation. | Existing [walkthrough](stage-1.md) and [verification](status.md). | Implementation complete and verified locally. |
+| 2. Shared backend | Explicit service lifecycle, versioned API, local authentication, migrations, repository registration, and CLI startup/health. | **2A:** service/configuration/authentication contract; **2B:** repository registry and change API. | 2A complete; next: 2B. |
+| 3. Dashboard and shared clients | Dashboard repository/change pages and an extension that connects to the same backend. | **3A:** dashboard shell and repository/change workflow; **3B:** migrate the extension from stdio to HTTP. | Planned. |
+| 4. Offline review jobs | Persistent background review jobs, deterministic findings, evidence navigation, shared history, and feedback. | **4A:** worker/lifecycle and one AST rule; **4B:** dashboard and extension review flow; **4C:** history, feedback, retention, and deletion. | Planned. |
+| 5. Optional local AI | Explicit installed-model selection, bounded context, validated output, transparent failure, and measured real-model behaviour. | **5A:** provider integration/contract; **5B:** both-client controls and real-model verification. | Planned. |
+| 6. Code intelligence | Incremental file/symbol indexing and explainable lexical/structural retrieval beyond the diff. | **6A:** AST extraction/index jobs; **6B:** bounded retrieval, search, and context inspection. | Planned. |
+| 7. Provenance and comparison | User labels, recorded evidence, conservative mappings, one supported opt-in adapter, and disclosed run comparison. | **7A:** labels/event contract and fixture mappings; **7B:** agent capability spike/adapter; **7C:** review filters and comparison. | Planned. |
+| 8. Evaluation and hardening | Labelled evaluation jobs, dashboard comparisons, regression coverage, and measured recovery/security behaviour. | **8A:** datasets/CLI/jobs/metrics; **8B:** comparisons and local security/recovery tests. | Planned. |
+| 9. Portfolio release | Accessible clients, complete local CLI/setup, upgrade checks, packaging, notices, architecture/API docs, and demo. | **9A:** usability/install/upgrade; **9B:** reproducible demo and release handoff. | Planned. |
+
+The old six-stage roadmap is superseded. Offline review moves behind the shared-service/client foundation; broad evaluation follows indexing and provenance so it can compare the planned modes. Focused unit, API, and integration checks accompany each checkpoint. Stage 8 adds broader evaluation and hardening rather than postponing all testing until then.
+
+## Checkpoint acceptance criteria
+
+### 2A — service and API foundation
+
+- Record backend/frontend library choices after checking their maintained official documentation. Define API schemas, safe error codes/request IDs, version compatibility, configuration, and data-directory locations before adding routes.
+- Provide explicit CLI service start/stop and health commands. Bind to `127.0.0.1` on a configurable port; report conflicts and unavailable services. Do not silently start or install dependencies from a client.
+- Generate a high-entropy local token in a file with restrictive permissions; no token in URLs, logs, or browser storage. Define token-file configuration for the extension and authenticated non-browser requests.
+- Define and exercise dashboard token-to-session exchange using HTTP-only, same-site cookies, expected-origin checks, and CSRF protection for state-changing requests. Reject unexpected origins and wildcard CORS.
+- Keep unauthenticated health limited to minimal readiness; detailed database/model diagnostics require authentication. Add API tests for authentication, origin/CSRF rejection, and safe errors.
+
+**Exit:** CLI health identifies one explicitly started local service; the authentication/session contract is exercised without reading a repository. Suggested message: `feat: add authenticated local service foundation`.
+
+**Completed locally:** implementation, locked setup, 33 backend tests, CLI loopback lifecycle tests, and formatting/lint. See the [2A walkthrough](stage-2a.md), [API contract](api.md), and [verification status](status.md). No repository registration or dashboard is claimed by this checkpoint.
+
+### 2B — repositories and persistence
+
+- Add versioned SQLite migrations, transactions/foreign keys, and a repository registry with explicit canonical-root allowlisting. Define backup, migration failure, and rollback behaviour.
+- Support register/list/switch/remove through the API; removal must never delete repository files. Disclose whether dependent local metadata is retained or deleted.
+- Reuse the existing Git/path/snapshot logic in the backend, with validated repository IDs and relative paths. Expose branch, staged/unstaged changes, diff fingerprint, untracked opt-in, skips, exclusions, and configurable bounds.
+- Test registration boundaries, symlinks/traversal, unusual paths, restart persistence, request limits, and deletion semantics. Avoid new per-client storage/business logic.
+
+**Exit:** CLI/API manage multiple allowed repositories and return the existing bounded snapshots from the shared service.
+
+### 3A — dashboard repository/change workflow
+
+- Add a TypeScript dashboard served from the backend's origin, with the session flow from 2A. Development-origin exceptions must be explicit and narrow.
+- Show service status, repository list/register/remove/switch, branch, changes, old/new hunks, skips, and snapshot scope. Render source as escaped text.
+- Include loading, empty, failure, stale-data, keyboard, and responsive states. Use typed API contracts rather than reproducing Git logic in the browser.
+
+**Exit:** a user starts the service, authenticates, registers a trusted repository, and inspects its saved changes in the dashboard.
+
+### 3B — extension migration
+
+- Connect through loopback HTTP using the configured local token file, with authentication/version/timeout/restart diagnostics and workspace trust checks.
+- Match the trusted editor root to an explicitly registered canonical repository; do not register arbitrary paths silently. Validate every navigation target locally.
+- Preserve the Stage 1 diff/range behaviour while reading backend snapshots. Dashboard and extension must see the same repository identity and fingerprint for unchanged inputs.
+- After HTTP parity tests pass, remove the stdio client/launcher path from the extension. Closing the editor must not stop the separately started backend.
+
+**Exit:** both clients use one backend and see the same repository and change data. The stdio prototype is superseded, not maintained as a second stateful review engine.
+
+### 4A–4C — offline vertical slice and history
+
+- **4A:** persist queued jobs before dispatch, with one bounded worker active across repositories by default. Keep job status separate from execution stage. Support idempotency keys, cooperative cancellation, explicit retries, and restart recovery to `interrupted` for formerly running jobs; define queued-job recovery as well.
+- Capture the review scope/fingerprint, run one narrow AST rule, validate/deduplicate findings against the analysed snapshot, and persist safe errors, limitations, timestamps, and results. Disclose parse failures, skipped files, stale inputs, and cases where no checks ran.
+- **4B:** provide start/progress polling/cancel, recent persisted runs, and finding/evidence views in the dashboard and extension. Opening the same run must show the same IDs and results, including after a service restart. Keep unsupported source attribution unknown. Test stale snapshots, overlapping scopes, cancellation, and client/service restart.
+- **4C:** add filtered/paginated history, useful/not-useful/unresolved feedback, retained-data disclosure, configurable retention, and per-run/all-history deletion with tested cascades. Store no raw source, diff, or prompt by default; disclose source quoted in findings.
+
+**First end-to-end milestone, at 4B:** dashboard repository registration → scoped snapshot → persisted background job → deterministic finding/history → the same finding opened by the extension. A restart preserves completed runs and exposes interrupted work honestly. No model is required.
+
+### 5A–5B — optional local model
+
+- Add deterministic/local-model/fixture provider interfaces; fixture responses must never be presented as real model output.
+- Require explicit installed-model selection and loopback-only runtime configuration. Check readiness, bound context/timeouts, and treat comments/code/model output as untrusted data.
+- Validate structured output independently, permit at most one bounded invalid-output retry, reject invented locations, and disclose provider/model/scope/latency/limitations. Show token counts only when supplied by the runtime.
+- Show unavailable-model/invalid-output/timeout/cancellation states in both clients; never silently change provider. Exercise a real installed model and manually judge an initial sample without making deterministic CI depend on it.
+
+**Exit:** either client can request a real local-model review, with transparent failures and a fully usable deterministic alternative.
+
+### 6A–6B — indexing and retrieval
+
+- Extract enclosing functions/classes, imports, symbols, and conservatively labelled candidate references. Invalid syntax retains diff-only behaviour with a visible limitation.
+- Persist an incremental content-hash index of paths/symbols/ranges, not full source by default. Handle changes, deletes, renames, exclusions, interrupted indexing, and recovery.
+- Add filename/symbol/lexical search and bounded related-context selection. Record why each context item was selected and what was truncated; show index progress and context limitations in the dashboard.
+- Retain diff-only and diff-plus-AST modes for comparison. A whole-repository index is not required for the first review; vector search remains conditional stretch work.
+
+**Exit:** reviews can use explainable related code beyond the diff, and fixed fixtures verify incremental updates and selected context.
+
+### 7A–7C — evidence and comparison
+
+- Default to unknown; distinguish user-labelled human/AI from recorded/mixed/ambiguous evidence. Bind labels to fingerprints/ranges and keep observed agent/model fields independent.
+- Test the neutral event schema and conservative snapshot/hunk mappings with synthetic events, including missing data, overlaps, moves, undo, and subsequent edits. Source labels appear in both clients with evidence drill-down.
+- Investigate one agent's current documented events with an explicit opt-in configuration. Capture minimal metadata, preserve unrelated hooks, and document disable/uninstall and unsupported edit paths. If sufficient evidence is unavailable, ship the fixture-backed contract and document that no real adapter is supported.
+- Add history filters and candidate added/resolved/persisting finding comparison with disclosed matching rules and snapshot differences. No authoritative authorship percentages or semantic-equivalence claims.
+
+**Exit:** supported evidence is traceable, unavailable evidence stays unknown, and review comparisons disclose their matching limits.
+
+### 8A–8B — evaluation and hardening
+
+- Label 20–30 authorised/synthetic changes, separating development and held-out examples and documenting labelling/ambiguity rules. Define duplicate/partial issue matching before scoring.
+- Add persistent evaluation datasets/jobs/runs, reproducible CLI commands, dashboard results, and comparisons across deterministic, diff-only model, AST-context, and retrieval modes where available. Document when the CLI calls shared services directly versus the running API.
+- Report dataset size, precision/recall, false positives per clean change, location validity, latency, failures, and provenance coverage/unknown/ambiguity rates. Keep model configurations and hardware visible; do not invent performance or accuracy claims.
+- Expand security and resilience checks: auth/origins/CSRF, repository boundaries, migration/corrupt data, idempotency, concurrency, cancellation, restart, pagination, shared-client contracts, incremental indexing, and escaped malicious source/model text.
+- Exercise end-to-end dashboard → job → finding → extension → restart/history workflows. Keep deterministic tests independent of paid or installed model services. Record the remaining history-based Git fixture gaps rather than claiming mocked metadata covers them.
+
+**Exit:** evaluations are repeatable from CLI and dashboard, with measured limitations and meaningful local security/recovery coverage.
+
+### 9A–9B — release readiness
+
+- Finish dashboard/extension keyboard, accessibility, light/dark, responsive, loading/empty/error/stale states and navigation checks.
+- Provide complete CLI setup/start/stop/health/evaluation workflows and clear interpreter/runtime/model prerequisites. Prefer one backend serving the built dashboard; no mandatory cloud, container, account, vector database, or external queue.
+- Test fresh install and upgrade/migration on the target desktop, package the extension, verify MIT/dependency/model notices, and document local data deletion and adapter removal.
+- Update README, Mermaid architecture/workflow diagrams, API/privacy/setup/evaluation docs, screenshots, a synthetic demo, and an evidence-based portfolio description. Publishing remains the owner's choice.
+
+**Exit:** another developer can start, inspect, review, evaluate, and understand the platform locally from the documentation.
+
+## Documentation and scope rules
+
+At every checkpoint, update README feature/status claims, runnable commands, and Mermaid diagrams when the architecture or workflow changes. Keep current behaviour separate from planned components. Update `docs/status.md` with checks actually run; configured CI is not a successful hosted CI run.
+
+HTTP is local transport, so deterministic reviews can use loopback API requests without external network access. Repository code/tests are never executed by review. Unsaved buffers, extra languages/adapters, hosted providers, collaboration/accounts, pull-request actions, and automatic fixes remain stretch work unless separately selected.

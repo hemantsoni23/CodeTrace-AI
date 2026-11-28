@@ -1,5 +1,7 @@
 # Engine protocol v1 — Stage 1
 
+This documents the current extension's stdio prototype only. A separate versioned loopback [HTTP API](api.md) now implements 2A service/authentication endpoints. Repository routes follow in 2B and extension transport migration in 3B; see the [stage plan](stages.md). The current extension package continues to use this protocol independently of the backend.
+
 Transport is UTF-8 newline-delimited JSON over local stdio. Stdout contains protocol messages only; diagnostics use stderr. Lines are capped at 4 MiB. An oversized request receives an error and ends the session; the extension terminates an engine emitting malformed or oversized output.
 
 After validating the workspace, startup emits `{"type":"ready","protocol_version":1,"engine_version":"0.1.0"}`. The extension allows 10 seconds for startup and rejects unsupported versions. A startup failure emits `engine.error` and exits.
