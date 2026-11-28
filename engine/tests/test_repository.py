@@ -1,5 +1,8 @@
+import os
+import subprocess
 import unittest
 from pathlib import Path
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 from codetrace.errors import ReviewError
@@ -104,7 +107,11 @@ class RepositoryTests(unittest.TestCase):
         self.fixture.git("config", "diff.python.textconv", "/definitely-not-a-command")
         self.fixture.write(".gitattributes", "*.py diff=python\n")
         self.fixture.write("sample.py", "value = 2\n")
-        self.assertEqual(self.repository.collect("unstaged").changes[0].after, "value = 2\n")
+        with patch.dict(os.environ, {"GIT_NO_LAZY_FETCH": "0"}), patch(
+            "codetrace.repository.subprocess.run", wraps=subprocess.run
+        ) as commands:
+            self.assertEqual(self.repository.collect("unstaged").changes[0].after, "value = 2\n")
+        self.assertTrue(all(call.kwargs["env"]["GIT_NO_LAZY_FETCH"] == "1" for call in commands.call_args_list))
 
     def test_rename_metadata_uses_nul_delimited_paths(self):
         raw = b":100644 100644 " + b"a" * 40 + b" " + b"b" * 40 + b" R100\0old name.py\0new name.py\0"
@@ -135,3 +142,17 @@ class RepositoryTests(unittest.TestCase):
             with self.assertRaises(ReviewError) as caught:
                 Repository(Path(directory))
         self.assertEqual(caught.exception.code, "NOT_A_REPOSITORY")
+
+    def test_metadata_failures_are_not_reported_as_detached_or_unborn(self):
+        with patch("codetrace.repository.subprocess.run", return_value=CompletedProcess([], 128)):
+            for method in (self.repository.inspect, self.repository.head):
+                with self.assertRaises(ReviewError) as caught:
+                    method()
+                self.assertEqual(caught.exception.code, "GIT_ERROR")
+
+    def test_expected_missing_reference_exit_is_distinct_from_git_failure(self):
+        with patch("codetrace.repository.subprocess.run", return_value=CompletedProcess([], 1)):
+            self.assertEqual(self.repository.inspect()["branch"], "Detached HEAD")
+            self.assertIsNone(self.repository.head())
+            with self.assertRaises(ReviewError):
+                self.repository.git("rev-parse", "--show-toplevel")

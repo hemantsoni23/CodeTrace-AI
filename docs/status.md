@@ -1,54 +1,46 @@
 # Current status
 
-Stage 1 and checkpoint **2A** are implemented. The first end-to-end review milestone remains 4B; the next checkpoint is **2B: migrations and repository registration/change routes**. The [stage plan](stages.md) separates those future features from the current service foundation.
+**Stage 1 and Stage 2 (2A/2B) are implemented.** Next is **3A: the same-origin dashboard repository/change workflow**. The first end-to-end review milestone remains 4B; no review jobs, findings, model integration, indexing, feedback, or provenance are implemented in the current source tree.
 
-## Checkpoint 2A
+## Checkpoint 2B
 
-The standalone backend provides a versioned local API, explicit foreground CLI start/health/schema/stop, private token/discovery files, process locking, browser sessions, Origin/CSRF/Host checks, request bounds, and safe structured errors. It does not read repositories or use a database/model. The Stage 1 extension continues to use stdio until its later HTTP migration.
+The backend now has private SQLite migrations, repository registration with explicit trust, stored root/Git identity, multiple registrations, shared selection, paginated metadata, scope-separated snapshots, configurable exclusions/limits, and metadata-only removal. Change responses omit source; diff responses include bounded ephemeral content and an optional fingerprint precondition. CLI commands cover the same workflows plus offline database backup.
+
+The backend imports the existing engine as a local package; the extension still bundles the same source and uses stdio. No Git/review business logic is duplicated in clients. Database backups/rollback and removal semantics are documented; corrupt, unrecognised, or newer schemas are preserved rather than silently replaced.
 
 Verified locally on 28 November 2026:
 
 | Check | Result |
 | --- | --- |
-| Locked backend setup | Passed using `scripts/setup-backend.sh` and `backend/uv.lock`. |
-| Backend API/authentication/files/client/lifecycle tests | 33 passed, including real temporary loopback services. |
-| CLI lifecycle and failure paths | Start/health/schema/stop, port and lock conflicts, abrupt crash/restart, and session invalidation passed. |
-| Backend formatting and lint | Ruff checks and formatting passed. |
-| Existing Python engine regression suite | 22 passed. |
-| Existing TypeScript/process/navigation suite | 8 passed; extension compilation passed. |
-| Hosted CI | Backend job configured for Python 3.11/3.13; not executed on a hosted runner here. |
+| Backend API/storage/client/lifecycle suite | 61 tests passed, including actual loopback CLI processes and synthetic Git repositories. |
+| Migration and backup coverage | New schema/restart, successful upgrade, failed migration rollback, newer-schema rejection, private backup and metadata restore passed. |
+| Repository behaviour | Trust/authentication, multi-repo selection/pagination/restart, scope/fingerprint correctness, untracked opt-in, skips/bounds, safe deletion, and root/Git replacement checks passed. |
+| Shared engine suite | 24 tests passed, including expected reference absence versus actual Git failure. |
+| Existing VS Code development-host smoke | Passed after shared-reader changes: scopes, diff/hunk, untracked inspection, restart, source/index unchanged. |
+| TypeScript/process/navigation suite | 8 tests passed; extension compilation passed. |
+| Backend lint/formatting | Ruff checks passed. |
+| API documentation | All 15 operations match generated OpenAPI; 10 JSON examples parse. |
+| Documentation diagrams | Six Mermaid diagrams parsed; local links and code fences checked. |
+| Hosted CI | Configured for Python 3.11/3.13 and extension checks; not executed on a hosted runner here. |
 
-Dependencies are locked to the versions used locally, including FastAPI 0.165.0, Uvicorn 0.54.0, Pydantic 2.14.4, and the current Starlette/HTTPX2 test harness. Python 3.13.7 was used for local execution; the declared Python 3.11 minimum awaits the configured CI matrix. Windows backend support and independent security review are not claimed.
+The [API reference](api.md) covers every implemented endpoint and request/response contract. Use the [2B walkthrough](stage-2b.md) to test registration, inspection, restart, backup, and removal. The [database guide](database.md) describes failure/rollback handling.
 
-Follow the [2A walkthrough](stage-2a.md) to test the service. The [API contract](api.md) and [decision record](decisions/0001-local-service.md) describe the boundaries and current limitations. No Stage 2B repository access or dashboard has been implemented.
+## Existing foundations
 
-## Stage 1 foundation
+Stage 1 implemented trusted editor selection, isolated Python stdio, staged/index versus saved/disk snapshots, diff/range navigation, exclusions/limits, and local packaging. Its original 22 Python tests, 8 TypeScript/process tests, development-host smoke, and installed-VSIX smoke passed at that checkpoint. The two additional shared-reader metadata tests now bring the engine suite to 24.
 
-The working tree contains the **Stage 1 foundation**: MIT licensing, VS Code commands/native tree, trusted local workspace selection, versioned Python stdio engine, separate staged/unstaged saved snapshots, explicit untracked inspection, diff display, changed-line navigation, limits/exclusions, and focused tests.
+Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lock files, typed API/schema, browser sessions, Origin/CSRF/Host checks, safe errors, and bounded requests. Its original 33 backend tests passed. Those authentication/lifecycle checks are retained in the expanded 2B suite. Registrations persist across restart; browser sessions do not.
 
-Stage 1 implementation is complete and ready for owner testing. Verified locally:
+## Environment and limitations
 
-| Check | Result |
-| --- | --- |
-| Development setup from the lockfile | Passed; dependency installation, engine/license preparation, and TypeScript compilation. |
-| Python unit/integration suite | 22 tests passed. |
-| TypeScript/protocol/process/navigation suite | 8 tests passed. |
-| VS Code development-host smoke test | Passed: staged/disk contents, diff, hunk navigation, untracked inspection, restart, and unchanged source/index. |
-| Installed VSIX smoke test in an isolated profile | Passed against the packaged files. |
-| Package contents and license | MIT text matches root LICENSE; later-stage engine modules and local planning/backup files are absent. |
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.3.0 with API version 1 and database schema 1. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
-The demo has been created locally at `/tmp/codetrace-stage1-demo` for the owner's walkthrough. Other machines can recreate it using the documented script. Test execution on 28 November 2026 used the environment listed below.
+- Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
+- Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.
+- History-based rename/detached-HEAD integration fixtures remain a gap. Rename metadata and invalid UTF-8 filename display have synthetic coverage; tests/demo do not create commits.
+- Registration config is fixed at creation; changing it currently requires explicit removal/re-registration. Active selection is shared state, while inspection routes always use an explicit repository ID.
+- Filesystem edits can race collection. Fingerprints identify collected input and can reject stale subsequent diff requests; they are not an atomic filesystem snapshot or proof of authorship.
+- In-flight reads may complete after metadata removal. Backup copies retain historical registration metadata until separately deleted.
+- Manual keyboard, theme, multi-root, untrusted-workspace UX, additional platforms, and independent security review remain release work.
 
-The Stage 1 inspector has no review/history/model features. The separate 2A backend adds only service/authentication and credential/discovery state. Repository persistence, review jobs/rules, indexing, feedback, provenance, and the dashboard remain [later checkpoints](stages.md).
-
-Verification environment: macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, VS Code 1.148.0. Declared minimums are Python 3.11 and VS Code 1.95; the full minimum-version matrix remains unverified. Hosted CI is configured but has not been run.
-
-Known limitations:
-
-- Only saved, UTF-8 Python source is inspected; there is no review of unsaved buffers.
-- Symbolic links, submodules, binary files, conflicts, exclusions, and oversized content are skipped explicitly.
-- Rename metadata parsing has a synthetic unit test; history-based rename/detached-HEAD integration coverage is deferred. Tests/demo use temporary repositories with staged baselines and no commits.
-- Snapshot collection can race concurrent filesystem edits. The UI identifies displayed data as a collected snapshot and asks for refresh after editor changes.
-- Manual keyboard, theme, multi-root, and untrusted-workspace UX checks remain useful before public release. Initial support is local macOS.
-
-Use the [Stage 1 walkthrough](stage-1.md) to test this checkpoint before committing. Nothing has been staged, committed, pushed, or published by the implementation agent.
+No project files have been staged, committed, pushed, or published by the implementation agent.

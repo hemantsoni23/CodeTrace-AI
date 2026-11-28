@@ -2,13 +2,13 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** Stage 1's VS Code change inspector and checkpoint 2A's standalone local API/CLI foundation. The editor still starts its Python stdio engine for staged/unstaged saved snapshots and diffs. The backend can start, authenticate local clients, expose health/schema, and stop gracefully. Repository registration, the dashboard, review jobs, indexing, and AI review are later checkpoints.
+**Available now:** the VS Code change inspector and Stage 2's local backend/CLI with authenticated repository registration, private SQLite metadata, scoped change/diff APIs, and backup. The editor still uses its stdio engine; both paths share the same Git/snapshot package. The dashboard, review jobs, indexing, and AI review are later checkpoints.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
 ## Architecture roadmap
 
-The diagram shows the **target platform**. Its API/authentication foundation is implemented; dashboard integration, repository state, jobs, review, and indexing are planned. The backend will own shared state as those capabilities are added.
+The diagram shows the **target platform**. The API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Dashboard/editor HTTP integration, jobs, review, and indexing remain planned.
 
 ```mermaid
 flowchart LR
@@ -28,7 +28,7 @@ flowchart LR
     Adapter["Opt-in source adapter"] -. recorded events .-> API
 ```
 
-The service is started explicitly, binds only to `127.0.0.1`, and is independent of the editor. Local token/session authentication is implemented. Repository allowlisting and bounded review jobs will be added before it reads repositories. The Stage 1 extension package remains a separate inspector until its HTTP migration.
+The service is started explicitly, binds only to `127.0.0.1`, and reads only explicitly registered trusted roots. Registration/selection metadata persists locally; source and diff snapshots do not. The Stage 1 extension remains a separate client until its HTTP migration.
 
 ## Try the local backend
 
@@ -36,29 +36,52 @@ Requires Python 3.11+, [uv](https://docs.astral.sh/uv/getting-started/installati
 
 ```sh
 sh scripts/setup-backend.sh
-backend/.venv/bin/codetrace-server start --data-dir /tmp/codetrace-stage2a
+backend/.venv/bin/codetrace-server start --data-dir /tmp/codetrace-stage2b
 ```
 
 Keep that terminal open. In a second terminal, from the same project directory:
 
 ```sh
-backend/.venv/bin/codetrace-server health --data-dir /tmp/codetrace-stage2a
-backend/.venv/bin/codetrace-server schema --data-dir /tmp/codetrace-stage2a
-backend/.venv/bin/codetrace-server stop --data-dir /tmp/codetrace-stage2a
+backend/.venv/bin/codetrace-server health --data-dir /tmp/codetrace-stage2b
+backend/.venv/bin/codetrace-server schema --data-dir /tmp/codetrace-stage2b
 ```
 
-The CLI reads the private local token file automatically. `health --public` returns minimal readiness without credentials. Detailed health currently reports database/model as `not_configured`; the service does not inspect repositories yet. See the [2A walkthrough](docs/stage-2a.md) and [HTTP API contract](docs/api.md).
+The CLI reads the private token file automatically. Detailed health shows a ready schema-1 database, registration count, and unconfigured model. `health --public` returns minimal readiness. The [API reference](docs/api.md) includes all endpoint addresses, request bodies, query fields, responses, authentication, errors, and curl examples; the authenticated OpenAPI schema can be imported into a local API tool.
+
+Create and register a synthetic repository without making a commit:
+
+```sh
+python3 scripts/create-demo.py /tmp/codetrace-stage2b-demo
+backend/.venv/bin/codetrace-server repositories register /tmp/codetrace-stage2b-demo --trust --name Demo --data-dir /tmp/codetrace-stage2b
+backend/.venv/bin/codetrace-server repositories list --data-dir /tmp/codetrace-stage2b
+```
+
+Use the UUID returned by registration:
+
+```sh
+repo_id='<returned UUID>'
+backend/.venv/bin/codetrace-server repositories changes "$repo_id" --scope unstaged --data-dir /tmp/codetrace-stage2b
+backend/.venv/bin/codetrace-server repositories diff "$repo_id" --scope staged --data-dir /tmp/codetrace-stage2b
+backend/.venv/bin/codetrace-server repositories diff "$repo_id" --scope untracked --path 'new helper.py' --data-dir /tmp/codetrace-stage2b
+```
+
+`repositories select` switches the shared active selection; `repositories remove` deletes registration metadata without deleting repository files. Stop with `codetrace-server stop` before using `codetrace-server backup`. See the [2B walkthrough](docs/stage-2b.md) for the full restart/removal test and [database operations](docs/database.md) for recovery.
 
 ```mermaid
 sequenceDiagram
     participant CLI as Local CLI
     participant Files as Private local files
     participant API as Loopback API
+    participant DB as Private SQLite registry
     CLI->>Files: Acquire lock and load/create access token
     CLI->>API: Start explicitly on 127.0.0.1
+    API->>DB: Apply transactional migrations
     API->>Files: Publish port and instance ID
-    CLI->>API: GET health, then authenticated status/schema
-    API-->>CLI: Readiness or safe structured error
+    CLI->>API: Register a root with explicit trust
+    API->>DB: Store canonical identity and settings
+    CLI->>API: Request scoped changes or diff
+    API->>DB: Resolve registered root
+    API-->>CLI: Bounded snapshot or safe error
     CLI->>API: Authenticated shutdown request
     API-->>CLI: Stopping acknowledgement
     API->>Files: Remove discovery metadata
@@ -67,7 +90,7 @@ sequenceDiagram
 
 ## Current inspection flow
 
-This flow is **implemented**. The extension-owned stdio connection is the initial prototype; it will be replaced by the shared HTTP client in checkpoint 3B while retaining the Git/snapshot logic.
+This editor flow is **implemented**. The backend now reuses the same Git/snapshot package behind authenticated repository-ID routes. The editor's transport will change to HTTP in checkpoint 3B.
 
 ```mermaid
 flowchart TD
@@ -130,7 +153,7 @@ PYTHONPATH=engine/src python3 -m unittest discover -s engine/tests -v
 npm --prefix extension test
 ```
 
-Backend tests include actual temporary loopback servers and CLI processes for startup, authentication, shutdown, port conflicts, and crash/restart. They read no repositories. API tests cover session/CSRF/origin/host checks, private-file permissions, safe errors, and request limits.
+Backend tests use temporary loopback services and synthetic Git repositories for trust/registration, scope correctness, persistence, safe removal, migrations, backup, concurrency, and lifecycle. They never run repository code or commit changes. API tests also cover authentication, safe errors, and request/response bounds.
 
 Real editor integration test on macOS:
 
@@ -146,7 +169,7 @@ The editor test uses a disposable profile and repository. It checks scope conten
 | Stage | Outcome | Progress |
 | --- | --- | --- |
 | 1 | Workspace and saved-change inspection | Implemented and verified locally. |
-| 2 | Authenticated local backend, migrations, repository API, CLI start/health | 2A service/authentication foundation implemented; next is 2B, migrations and repository registration. |
+| 2 | Authenticated local backend, migrations, repository API, CLI start/health | 2A and 2B implemented and verified locally; next is dashboard checkpoint 3A. |
 | 3 | Dashboard changes workflow and extension migration to the shared API | Planned. |
 | 4 | Persistent review jobs, offline findings, shared history and feedback | Planned; the first end-to-end platform milestone finishes at 4B. |
 | 5 | Optional validated local-model review | Planned. |
@@ -167,6 +190,6 @@ npm --prefix extension run package
 
 Use VS Code's **Extensions → Install from VSIX** to install `extension/codetrace-local-review-0.1.0.vsix`. The package contains the engine and MIT license, but requires an existing Python 3.11+ interpreter. Set **CodeTrace: Python Path** if `python3` is unavailable to your editor.
 
-[Setup](docs/setup.md) · [Architecture](docs/architecture.md) · [HTTP API](docs/api.md) · [Stdio protocol](docs/protocol.md) · [Privacy](docs/privacy.md) · [Delivery stages](docs/stages.md) · [Status](docs/status.md)
+[Setup](docs/setup.md) · [Architecture](docs/architecture.md) · [API reference](docs/api.md) · [Database operations](docs/database.md) · [Stdio protocol](docs/protocol.md) · [Privacy](docs/privacy.md) · [Delivery stages](docs/stages.md) · [Status](docs/status.md)
 
 Licensed under [MIT](LICENSE). Copyright © 2026 Hemant Soni.

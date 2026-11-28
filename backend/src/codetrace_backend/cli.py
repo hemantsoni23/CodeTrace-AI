@@ -14,7 +14,9 @@ from .client import LocalClient
 from .config import Settings, default_data_dir
 from .errors import ServiceError
 from .files import read_token
+from .repository_cli import add_commands, execute
 from .runtime import read_runtime, service_instance
+from .storage import Database
 
 
 def start(settings: Settings) -> None:
@@ -125,6 +127,10 @@ def parser() -> argparse.ArgumentParser:
     )
     commands.add_parser("stop", parents=[common], help="Request authenticated graceful shutdown")
     commands.add_parser("schema", parents=[common], help="Print the authenticated OpenAPI contract")
+    commands.add_parser(
+        "backup", parents=[common], help="Back up the database while this service is stopped"
+    )
+    add_commands(commands, common)
     return result
 
 
@@ -134,11 +140,23 @@ def main() -> None:
         if args.command == "start":
             start(Settings(args.data_dir, port=args.port if args.port is not None else 8765))
             return
+        if args.command == "backup":
+            settings = Settings(args.data_dir, port=args.port if args.port is not None else 8765)
+            if not settings.database_file.exists():
+                raise ServiceError(
+                    "DATABASE_UNAVAILABLE", "Start the service once before backing up its database."
+                )
+            with service_instance(settings):
+                destination = Database(settings.database_file).backup()
+            print(json.dumps({"backup": str(destination)}, indent=2))
+            return
         client, instance_id = connect(args)
         if args.command == "health":
             payload = client.health() if args.public else client.request("GET", "/api/v1/status")
         elif args.command == "stop":
             payload = stop(client, instance_id)
+        elif args.command == "repositories":
+            payload = execute(client, args)
         else:
             payload = client.request("GET", "/api/v1/schema")
         print(json.dumps(payload, indent=2))

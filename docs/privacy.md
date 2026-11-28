@@ -12,14 +12,18 @@ Paths are validated by both the engine and extension. Symbolic links, traversal,
 
 Future model calls, persisted history, and recorded provenance will introduce separate data-handling requirements when those stages are implemented.
 
-## Stage 2A service
+## Stage 2 service and registered repositories
 
-The new backend/CLI use loopback HTTP only. The backend does not read repositories, connect to a database/model, or make external network calls. No telemetry or observability exporter is configured. The API's status response explicitly marks database/model as unconfigured.
+The backend/CLI use loopback HTTP only. The backend reads Git metadata and bounded saved source only after an authenticated client explicitly registers a trusted canonical root. It uses private SQLite metadata and makes no external network/model calls. No telemetry or observability exporter is configured. Status reports database schema/count and an unconfigured model.
 
-The private data directory stores an access token, process lock, and discovery metadata containing the port/instance/PID. Directory/file permissions are checked before use. The token is not printed; diagnostics may show its file path. Credential values, cookies, CSRF secrets, and submitted body/exception text are not deliberately included in logs or safe API errors. Access logging is disabled, credentials in query parameters are rejected, and responses are non-cacheable.
+The private data directory stores an access token, process lock, discovery metadata containing the port/instance/PID, and `codetrace.sqlite3`. Registrations contain local canonical roots, Git metadata identity, display names, settings, and timestamps; the active selection is also retained. Root paths are returned only to authenticated clients. Directory/file permissions are checked before use. The token is not printed; diagnostics may show its file path. Credentials, cookies, CSRF secrets, submitted body/source/exception text are not deliberately included in logs or safe API errors. Access logging is disabled, credentials in query parameters are rejected, and responses are non-cacheable.
+
+Changes/diffs are collected in memory and not retained. Root/Git identity is rechecked, symlinks and traversal are rejected, and skips/limits are disclosed. Worktree Git metadata may reside outside the source root; it is recorded separately, while source reads stay within the registered canonical root. Concurrent filesystem edits remain a limitation; these checks do not create an atomic filesystem snapshot or a sandbox.
+
+Deleting a registration removes its configuration row and clears a matching active selection. It never deletes repository files, Git state, or commits. Backups can retain older registration paths/settings until removed separately. No dependent review/index history exists yet. The [database document](database.md) defines private backups and recovery; source/diff/prompt content is not part of those database backups.
 
 Browser session IDs and CSRF secrets are held in bounded process memory, with hashed session IDs as lookup keys. Cookies are HTTP-only and SameSite=Strict, scoped to `/api/v1`, and expire after an hour by default. The cookie has no Secure flag on loopback HTTP. Sessions disappear at restart; the access token remains in its private file. Browser origin/CSRF checks and local file permissions do not protect against malware running as the same user.
 
 To remove service state, first stop that service and then remove only its configured data directory. For token rotation, stop all clients/service, remove its `access.token`, and explicitly restart; old credentials and browser sessions then fail. Do not delete state while the service is running. No repository files are involved in service-state deletion.
 
-Future shared repository/review workflows will add explicit allowlisting, database retention/deletion, and optional loopback model calls. Their data handling will be documented when implemented. The no-network/no-storage description above applies specifically to the Stage 1 inspector, not the new local HTTP transport and credential metadata.
+Future review/history/index/provenance workflows will add their own retention/deletion rules and optional loopback model calls. Their data handling will be documented when implemented. The no-network/no-storage description above applies specifically to the Stage 1 inspector, not the backend's local HTTP and registration/credential metadata.

@@ -4,16 +4,20 @@ build-backend = "hatchling.build"
 
 [project]
 name = "codetrace-backend"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local API and service lifecycle for CodeTrace"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "Hemant Soni"}]
 dependencies = [
+    "codetrace-engine>=0.1,<0.2",
     "fastapi>=0.115,<1",
     "uvicorn>=0.34,<1",
 ]
+
+[tool.uv.sources]
+codetrace-engine = {path = "../engine", editable = true}
 
 [project.scripts]
 codetrace-server = "codetrace_backend.cli:main"

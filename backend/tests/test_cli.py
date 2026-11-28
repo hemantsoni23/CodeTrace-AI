@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import httpx2
+from repo_fixtures import git, make_repository
 
 from codetrace_backend.client import LocalClient
 from codetrace_backend.config import Settings
@@ -41,9 +42,9 @@ class CliIntegrationTests(unittest.TestCase):
                 "-m",
                 "codetrace_backend",
                 command,
+                *extra,
                 "--data-dir",
                 str(data_dir or self.settings.data_dir),
-                *extra,
             ],
             capture_output=True,
             text=True,
@@ -167,3 +168,48 @@ class CliIntegrationTests(unittest.TestCase):
         self.assertEqual(invalid.returncode, 1)
         self.assertIn("INVALID_CONFIG", invalid.stderr)
         self.assertFalse(self.settings.data_dir.exists())
+
+    def test_repository_cli_registration_scopes_restart_removal_and_offline_backup(self):
+        root = make_repository(self.root / "repo with spaces")
+        (root / "new file.py").write_text("extra = 3\n")
+        process, _ = self.start_server()
+        registered = self.cli("repositories", extra=("register", str(root), "--trust"))
+        self.assertEqual(registered.returncode, 0, registered.stderr)
+        identifier = json.loads(registered.stdout)["id"]
+        shown = self.cli("repositories", extra=("show", identifier))
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(json.loads(shown.stdout)["id"], identifier)
+        cleared = self.cli("repositories", extra=("select", "--clear"))
+        self.assertEqual(cleared.returncode, 0, cleared.stderr)
+        self.assertIsNone(json.loads(cleared.stdout)["repository"])
+        selected = self.cli("repositories", extra=("select", identifier))
+        self.assertEqual(selected.returncode, 0, selected.stderr)
+        active = self.cli("repositories", extra=("active",))
+        self.assertEqual(json.loads(active.stdout)["repository"]["id"], identifier)
+        changes = self.cli("repositories", extra=("changes", identifier))
+        self.assertEqual(changes.returncode, 0, changes.stderr)
+        self.assertNotIn("after", json.loads(changes.stdout)["files"][0])
+        diff = self.cli("repositories", extra=("diff", identifier, "--scope", "staged"))
+        self.assertEqual(diff.returncode, 0, diff.stderr)
+        self.assertEqual(json.loads(diff.stdout)["files"][0]["after"], "value = 1\n")
+        untracked = self.cli(
+            "repositories",
+            extra=("diff", identifier, "--scope", "untracked", "--path", "new file.py"),
+        )
+        self.assertEqual(untracked.returncode, 0, untracked.stderr)
+        self.assertEqual(json.loads(untracked.stdout)["files"][0]["after"], "extra = 3\n")
+        self.assertEqual(self.cli("backup").returncode, 1)
+        self.assertEqual(self.cli("stop").returncode, 0)
+        process.wait(timeout=5)
+        backup = self.cli("backup")
+        self.assertEqual(backup.returncode, 0, backup.stderr)
+        self.assertTrue(Path(json.loads(backup.stdout)["backup"]).is_file())
+        self.start_server()
+        listing = self.cli("repositories", extra=("list",))
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        self.assertEqual(json.loads(listing.stdout)["items"][0]["id"], identifier)
+        removed = self.cli("repositories", extra=("remove", identifier))
+        self.assertEqual(removed.returncode, 0, removed.stderr)
+        self.assertFalse(json.loads(removed.stdout)["files_deleted"])
+        self.assertEqual((root / "sample.py").read_text(), "value = 2\n")
+        self.assertEqual(git(root, "show", ":sample.py"), b"value = 1\n")

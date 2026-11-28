@@ -10,17 +10,31 @@ class LocalClient:
     def __init__(self, settings: Settings, token: str | None = None):
         self.settings, self._token = settings, token
 
-    def request(self, method: str, path: str) -> dict:
-        connection = http.client.HTTPConnection("127.0.0.1", self.settings.port, timeout=2)
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        payload: dict | None = None,
+        timeout: float = 2,
+        response_limit: int = 1024 * 1024,
+    ) -> dict:
+        connection = http.client.HTTPConnection("127.0.0.1", self.settings.port, timeout=timeout)
         headers = {"Authorization": f"Bearer {self._token}"} if self._token else {}
         try:
-            connection.request(method, path, headers=headers)
+            if payload is None:
+                connection.request(method, path, headers=headers)
+            else:
+                headers["Content-Type"] = "application/json"
+                connection.request(method, path, body=json.dumps(payload), headers=headers)
             response = connection.getresponse()
-            encoded = response.read(1024 * 1024 + 1)
-            if len(encoded) > 1024 * 1024:
+            encoded = response.read(response_limit + 1)
+            if len(encoded) > response_limit:
                 raise ServiceError(
                     "INVALID_API_RESPONSE", "Service response exceeds the client limit."
                 )
+            if response.status == 204 and not encoded:
+                return {}
             payload = json.loads(encoded)
             if not isinstance(payload, dict):
                 raise ValueError("Expected object")
@@ -32,10 +46,28 @@ class LocalClient:
                     "ORIGIN_REJECTED",
                     "REQUEST_TOO_LARGE",
                     "SHUTDOWN_UNAVAILABLE",
+                    "REPOSITORY_NOT_FOUND",
+                    "REPOSITORY_ALREADY_REGISTERED",
+                    "INVALID_ROOT",
+                    "UNSAFE_ROOT",
+                    "REPOSITORY_UNAVAILABLE",
+                    "REPOSITORY_IDENTITY_CHANGED",
+                    "SNAPSHOT_CHANGED",
+                    "INVALID_SELECTION",
+                    "INVALID_PATH",
+                    "BUSY",
+                    "VALIDATION_ERROR",
+                    "LIMIT_EXCEEDED",
+                    "RESPONSE_TOO_LARGE",
+                    "DATABASE_ERROR",
+                    "NOT_A_REPOSITORY",
+                    "SELECT_REPOSITORY_ROOT",
+                    "GIT_UNAVAILABLE",
+                    "GIT_TIMEOUT",
                 }
                 raise ServiceError(
                     code if code in allowed else "API_REQUEST_FAILED",
-                    "The local service rejected the request. Check the token file and API version.",
+                    "The local service rejected the request. Check its API documentation for this error code.",
                 )
             return payload
         except (OSError, http.client.HTTPException) as exc:

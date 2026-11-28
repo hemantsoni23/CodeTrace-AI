@@ -1,3 +1,4 @@
+import asyncio
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
@@ -14,7 +15,9 @@ from .auth import COOKIE_NAME, AuthManager, BrowserSession
 from .boundary import RequestBoundary, error_response
 from .config import Settings
 from .errors import ServiceError
+from .repositories import RepositoryService, repository_router
 from .schemas import ErrorResponse, Health, ServiceStatus, SessionCreate, SessionResult, StopResult
+from .storage import Database
 
 
 @dataclass(frozen=True)
@@ -34,9 +37,12 @@ def create_app(
     auth = AuthManager(token, settings)
     instance = instance_id or str(uuid4())
     started = time.monotonic()
+    database = Database(settings.database_file)
+    repositories = RepositoryService(database)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        await asyncio.to_thread(database.initialise)
         if on_ready:
             on_ready()
         yield
@@ -45,6 +51,7 @@ def create_app(
     app = FastAPI(
         title="CodeTrace local API",
         version=__version__,
+        servers=[{"url": settings.origin, "description": "Configured local CodeTrace service"}],
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
@@ -52,7 +59,7 @@ def create_app(
         middleware=[Middleware(RequestBoundary, settings=settings)],
         responses={
             status: {"model": ErrorResponse}
-            for status in (400, 401, 403, 404, 405, 409, 413, 422, 429, 500)
+            for status in (400, 401, 403, 404, 405, 408, 409, 413, 422, 429, 500, 503)
         },
     )
 
@@ -125,11 +132,13 @@ def create_app(
 
     @app.get("/api/v1/status", response_model=ServiceStatus, tags=["service"])
     async def status(principal: Principal = Depends(authenticate)):
+        storage_status = await asyncio.to_thread(database.status)
         return ServiceStatus(
             service_version=__version__,
             instance_id=instance,
             uptime_seconds=max(0, int(time.monotonic() - started)),
-            capabilities=["service", "sessions"],
+            capabilities=["service", "sessions", "repositories", "changes"],
+            **storage_status,
         )
 
     @app.post("/api/v1/session", response_model=SessionResult, status_code=201, tags=["session"])
@@ -181,6 +190,7 @@ def create_app(
         background_tasks.add_task(stop_after_response)
         return StopResult()
 
+    app.include_router(repository_router(repositories, authenticate, authenticate_write))
     generated_schema = app.openapi
 
     def openapi():

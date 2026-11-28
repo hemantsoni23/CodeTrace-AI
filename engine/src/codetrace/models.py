@@ -10,6 +10,13 @@ MAX_CONTEXT_BYTES = 200 * 1024
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 
 
+@dataclass(frozen=True)
+class CollectionLimits:
+    max_files: int = MAX_FILES
+    max_file_bytes: int = MAX_FILE_BYTES
+    max_context_bytes: int = MAX_CONTEXT_BYTES
+
+
 def fingerprint(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
 

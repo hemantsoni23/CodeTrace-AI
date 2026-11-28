@@ -50,3 +50,7 @@ class Settings:
     @property
     def lock_file(self) -> Path:
         return self.data_dir / "service.lock"
+
+    @property
+    def database_file(self) -> Path:
+        return self.data_dir / "codetrace.sqlite3"

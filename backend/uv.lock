@@ -48,9 +48,10 @@ wheels = [
 
 [[package]]
 name = "codetrace-backend"
-version = "0.2.0"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
+    { name = "codetrace-engine" },
     { name = "fastapi" },
     { name = "uvicorn" },
 ]
@@ -63,6 +64,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "codetrace-engine", editable = "../engine" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "uvicorn", specifier = ">=0.34,<1" },
 ]
@@ -72,6 +74,11 @@ dev = [
     { name = "httpx2", specifier = ">=2,<3" },
     { name = "ruff", specifier = ">=0.14,<1" },
 ]
+
+[[package]]
+name = "codetrace-engine"
+version = "0.1.0"
+source = { editable = "../engine" }
 
 [[package]]
 name = "fastapi"

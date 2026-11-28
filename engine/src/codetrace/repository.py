@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from .errors import ReviewError
-from .models import MAX_CONTEXT_BYTES, MAX_FILE_BYTES, MAX_FILES, Change, Snapshot, fingerprint
+from .models import Change, CollectionLimits, Snapshot, fingerprint
 
 DEFAULT_EXCLUSIONS = (
     ".env*", "*.pem", "*.key", "*credentials*", "*secret*", ".git", ".venv",
@@ -15,9 +15,11 @@ DEFAULT_EXCLUSIONS = (
 
 
 class Repository:
-    def __init__(self, root: Path, exclusions: list[str] | None = None):
+    def __init__(self, root: Path, exclusions: list[str] | None = None,
+                 limits: CollectionLimits | None = None):
         self.root = root.resolve(strict=True)
         self.exclusions = (*DEFAULT_EXCLUSIONS, *(exclusions or []))
+        self.limits = limits or CollectionLimits()
         try:
             discovered = os.fsdecode(self.git("rev-parse", "--show-toplevel")).removesuffix("\n")
         except ReviewError as exc:
@@ -28,9 +30,10 @@ class Repository:
             raise ReviewError("SELECT_REPOSITORY_ROOT", "Open the repository root as the workspace.")
         self.workspace_id = fingerprint(str(self.root))
 
-    def git(self, *args: str, limit: int = 4 * 1024 * 1024) -> bytes:
+    def git(self, *args: str, limit: int = 4 * 1024 * 1024,
+            allow_exit_one: bool = False) -> bytes:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        env.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
+        env.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
                     "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
                     "GIT_LITERAL_PATHSPECS": "1", "LC_ALL": "C"})
         command = ["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
@@ -39,6 +42,8 @@ class Repository:
             with tempfile.TemporaryFile() as output:
                 result = subprocess.run(command, cwd=self.root, env=env, stdout=output,
                                         stderr=subprocess.PIPE, timeout=15, check=False)
+                if result.returncode == 1 and allow_exit_one:
+                    return b""
                 if result.returncode:
                     raise ReviewError("GIT_ERROR", "Git could not read this repository. Check its state and permissions.")
                 if output.tell() > limit:
@@ -51,12 +56,14 @@ class Repository:
             raise ReviewError("GIT_TIMEOUT", "Git did not respond within 15 seconds.") from exc
 
     def inspect(self) -> dict:
-        try:
-            branch = self.git("symbolic-ref", "--short", "HEAD").decode().strip()
-        except ReviewError:
-            branch = "Detached HEAD"
+        branch = self.git("symbolic-ref", "--quiet", "--short", "HEAD", allow_exit_one=True).decode().strip()
+        branch = branch or "Detached HEAD"
         return {"workspace_id": self.workspace_id, "name": self.root.name,
                 "branch": branch, "root": str(self.root)}
+
+    def head(self) -> str | None:
+        value = self.git("rev-parse", "--verify", "--quiet", "HEAD", allow_exit_one=True)
+        return value.decode().strip() or None
 
     def safe_path(self, relative: str) -> Path:
         path = PurePosixPath(relative)
@@ -106,9 +113,9 @@ class Repository:
         if not oid.strip("0"):
             return b""
         size = int(self.git("cat-file", "-s", oid))
-        if size > MAX_FILE_BYTES:
-            raise ReviewError("FILE_TOO_LARGE", "File exceeds 512 KiB.")
-        return self.git("cat-file", "blob", oid, limit=MAX_FILE_BYTES)
+        if size > self.limits.max_file_bytes:
+            raise ReviewError("FILE_TOO_LARGE", f"File exceeds {self.limits.max_file_bytes // 1024} KiB.")
+        return self.git("cat-file", "blob", oid, limit=self.limits.max_file_bytes)
 
     def untracked(self) -> list[str]:
         paths = self.git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0")
@@ -140,8 +147,8 @@ class Repository:
                     change.skip_reason = "Resolve merge conflicts before review."
                 elif any(mode not in {"000000", "100644", "100755"} for mode in (old_mode, new_mode)):
                     change.skip_reason = "Symlinks and submodules are unsupported."
-                elif count >= MAX_FILES:
-                    change.skip_reason = "Review is limited to 20 Python files."
+                elif count >= self.limits.max_files:
+                    change.skip_reason = f"Review is limited to {self.limits.max_files} Python files."
                 if change.skip_reason:
                     change.target_hash = fingerprint((scope, path, status, old_oid, new_oid, change.skip_reason))
                     continue
@@ -152,15 +159,15 @@ class Repository:
                     after = b""
                 else:
                     with disk_path.open("rb") as stream:
-                        after = stream.read(MAX_FILE_BYTES + 1)
-                if len(after) > MAX_FILE_BYTES:
-                    raise ReviewError("FILE_TOO_LARGE", "File exceeds 512 KiB.")
+                        after = stream.read(self.limits.max_file_bytes + 1)
+                if len(after) > self.limits.max_file_bytes:
+                    raise ReviewError("FILE_TOO_LARGE", f"File exceeds {self.limits.max_file_bytes // 1024} KiB.")
                 change.target_hash = fingerprint((scope, path, old_path, status, before.hex(), after.hex()))
                 if b"\0" in before + after:
                     change.skip_reason = "Binary content is unsupported."
                     continue
-                if used + len(before) + len(after) > MAX_CONTEXT_BYTES:
-                    change.skip_reason = "Total source context exceeds 200 KiB."
+                if used + len(before) + len(after) > self.limits.max_context_bytes:
+                    change.skip_reason = f"Total source context exceeds {self.limits.max_context_bytes // 1024} KiB."
                     continue
                 change.before, change.after = before.decode("utf-8"), after.decode("utf-8")
                 used += len(before) + len(after)
@@ -181,10 +188,7 @@ class Repository:
                 change.target_hash = fingerprint((scope, path, old_oid, new_oid, change.skip_reason))
         if self._entries(scope, paths) != entries:
             raise ReviewError("SNAPSHOT_CHANGED", "Repository changed while collecting context. Refresh and retry.")
-        try:
-            base = self.git("rev-parse", "--verify", "HEAD").decode().strip()
-        except ReviewError:
-            base = None
+        base = self.head()
         if any(c.skip_reason for c in changes):
             limitations.append("Some changes were skipped; inspect their reasons in the Changes view.")
         snapshot_hash = fingerprint((scope, base, [(c.path, c.target_hash) for c in changes]))
