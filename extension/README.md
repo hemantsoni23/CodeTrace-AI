@@ -2,7 +2,7 @@
 
 Inspect registered Python repositories through your local CodeTrace backend.
 
-CodeTrace provides a native change tree, separate staged/index and unstaged/saved scopes, snapshot diffs, and old/new changed-line navigation. Untracked source is inspected only when selected. Deterministic review jobs are available through the backend API/CLI; editor review controls, AI findings, and history views are planned.
+CodeTrace provides a native change tree, separate staged/index and unstaged/saved scopes, snapshot diffs, and old/new changed-line navigation. Untracked source is inspected only when selected. The native Reviews tree supports deterministic PY001 reviews, progress/cancel/retry, latest 20 persisted runs, and open-by-ID. A read-only review document shows finding IDs, counts, skips, limitations, and unknown source attribution. Optional AI and advanced history/feedback remain planned.
 
 Start the CodeTrace backend explicitly and register your trusted repository root through its dashboard or CLI. Open that exact root in a trusted local VS Code workspace. This client supports local macOS/POSIX initially; remote and virtual workspaces are unsupported.
 
@@ -17,3 +17,7 @@ The extension makes authenticated loopback HTTP requests, validates navigation p
 The former Python Path/exclusion settings and Restart Engine command are retired. Diagnostics appear in the CodeTrace output channel.
 
 Licensed under MIT; see the included LICENSE.
+
+Run **CodeTrace: Start Deterministic Review**, choose staged/unstaged or 1–20 explicit untracked files, then inspect the Reviews tree. **Open Review by ID** opens the same run created in the dashboard. Select a finding or use **Open Finding Evidence** for checked after-side source navigation. **Cancel Review** is cooperative; **Retry Review with Current Saved Inputs** creates a linked new job for failed/cancelled/interrupted work. **Open Review in Dashboard** opens a credential-free job link.
+
+Evidence requests use the stored scope fingerprint and every selected untracked path. Changed inputs require a new review; historical findings remain available, but source/diff is not stored for reconstruction. Already opened source views remain immutable historical documents. Selected pending runs poll once per second; disconnect/workspace changes stop polling without cancelling the backend job. After an ambiguous submission failure, refresh recent reviews before submitting again. Review controls require backend 0.5.0/API 1 with review/job capabilities.

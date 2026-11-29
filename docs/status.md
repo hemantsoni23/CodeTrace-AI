@@ -1,6 +1,29 @@
 # Current status
 
-**Stages 1–3 and checkpoint 4A are implemented.** Next is **4B: dashboard/editor review controls and finding views**. Persistent deterministic reviews now work through CLI/API. The first both-client review milestone remains 4B; model integration, indexing, feedback, provenance, and evaluations remain planned.
+**Stages 1–3 and checkpoints 4A–4B are implemented.** The first shared dashboard/editor review milestone is complete. Next is **4C: filtered history, feedback, retention, and deletion**, after owner testing/push. Local AI, indexing, provenance adapters, and evaluation remain planned.
+
+## Checkpoint 4B
+
+Dashboard 0.2.0 and extension 0.3.0 expose review submission, selected-job progress polling, cooperative cancel, fresh-input retry, latest 20 persisted runs, open-by-ID, static findings, and checked evidence. They share backend 0.5.0/API 1/schema 2 with no new route or migration. Browser review links contain only a UUID. The editor uses native trees and read-only documents and requires the run to match its trusted registered workspace.
+
+Evidence opening checks the original scope fingerprint, all selected untracked paths, finding membership, and validated added after-side ranges. Changed inputs refuse source navigation while keeping historical finding metadata. Finish-time staleness and already opened source views are historical; they are not continuously refreshed. No model or attribution inference is enabled.
+
+Verified locally on 29 November 2026:
+
+| Check | Result |
+| --- | --- |
+| Dashboard unit/component | 20 passed: prior inspection/auth cases plus review submission/idempotency, progress cleanup, cancel/retry, no-checks/skips, escaped findings, cross-repository/session errors, and stale/invalid evidence. |
+| Chromium integration | 4 passed against a real disposable backend: existing inspection flows plus review scopes, explicit untracked opt-in, persisted IDs, reload/deep links, source highlighting, stale refusal, hunk navigation preserving the review link, and 390px review layout bounds. |
+| Extension unit/navigation | 17 passed: existing transport/path checks plus review request headers/bodies, complete untracked evidence selection, cancellation/retry parent validation, schema/membership/hash/range checks, and plain-text detail. |
+| Actual backend/client integration | Passed: browser-cookie/editor job and finding parity, matched source, completed results after service restart, session revocation/reconnect, stale evidence, and registration cascade. |
+| Full browser → restart → VS Code workflow | Passed in the development host and final installed 0.3.0 VSIX on VS Code 1.148.0. Chromium created a review and opened evidence; after backend restart, the native host opened the identical job/finding IDs and validated source. Editor submission matched cookie-client metadata; final repository source/index were unchanged and backend survived editor exit. |
+| Backend/shared-reader regressions | 104 backend tests and 20 shared-reader tests passed, including cancellation barriers and queue/restart recovery. |
+| Builds/contracts/package | Dashboard production build, generated API drift check, extension compile/package, and Ruff passed. Final VSIX has 14 entries, matching MIT license, latest client code, and no tests, engine, or credential. |
+| Documentation | 22 Markdown files/links/fences, 13 JSON examples, all 20 API operations against OpenAPI, and 11 Mermaid diagrams checked. README, API/setup/architecture/privacy and the 4B walkthrough updated. |
+| Visual review | Native browser review controls and highlighted evidence inspected; automated mobile/desktop screenshots checked. Owned preview/service was stopped. |
+| CI | Extension job now builds the dashboard, installs Chromium, and runs the vertical workflow. Hosted execution is not claimed. |
+
+Use the [4B walkthrough](stage-4b.md) for the quantities.py warning, opening one job in both interfaces, stale navigation, cancellation/retry, restart, package installation, and test commands. Full history/retention/deletion remains 4C; jobs remain capped at 1,000 with registration-level cascade removal. Repository code is never executed during review.
 
 ## Checkpoint 4A
 
@@ -109,7 +132,7 @@ Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.
 - History-based rename/detached-HEAD integration fixtures remain a gap. Rename metadata and invalid UTF-8 filename display have synthetic coverage; tests/demo do not create commits.
-- Review execution currently has one narrow warning rule and CLI/API controls; no UI review controls or model are present.
+- Review execution has one narrow warning rule, CLI/API and both-client controls; no model is present.
 - Retained jobs are capped at 1,000; richer retention/history deletion arrives in 4C. Registration removal currently cascades reviews.
 - Registration config is fixed at creation; changing it currently requires explicit removal/re-registration. Active selection is shared state, while inspection routes always use an explicit repository ID.
 - Filesystem edits can race collection. Fingerprints identify collected input and can reject stale subsequent diff requests; they are not an atomic filesystem snapshot or proof of authorship.

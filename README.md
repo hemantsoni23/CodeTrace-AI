@@ -2,28 +2,34 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** a browser dashboard, the VS Code change inspector, and a local backend/CLI with authenticated repository registration, private SQLite metadata, scoped change/diff APIs, and backup. Dashboard, VS Code, and CLI use the same local API and repository registry. The backend/CLI now run persistent deterministic review jobs with one Python AST rule. Review controls in both interfaces, indexing, and AI review are planned.
+**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, reopen recent persisted findings, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local AI, advanced history/feedback, indexing, provenance adapters, and evaluations remain planned.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
 ## Try deterministic review
 
-Checkpoint 4A adds the first automated check, **PY001**, for a newly introduced bare `except: pass` in changed Python code. It runs locally without a model and produces a persisted warning with a validated after-side location. The review flow is currently CLI/API; dashboard and editor review controls come in 4B.
+Checkpoints 4A–4B provide the first automated check, **PY001**, for a newly introduced bare `except: pass` in changed Python code. It runs locally without a model and produces a persisted warning with a validated after-side location. The same persisted review is available in the dashboard, VS Code, and CLI.
 
 ```sh
 sh scripts/setup-backend.sh
-python3 scripts/create-demo.py /tmp/codetrace-stage4a-demo --review
-backend/.venv/bin/codetrace-server start --data-dir /tmp/codetrace-stage4a
+sh scripts/setup-dashboard.sh
+sh scripts/setup-dev.sh
+python3 scripts/create-demo.py /tmp/codetrace-stage4b-demo --review
+backend/.venv/bin/codetrace-server start --data-dir /tmp/codetrace-stage4b
 ```
 
-In a second terminal, register the demo, then submit and inspect a job using the returned UUIDs:
+Open **http://127.0.0.1:8765/**, connect with the private token from the printed file path, and register `/tmp/codetrace-stage4b-demo` with explicit trust. Select **Review unstaged snapshot → Start deterministic review**. Open the PY001 finding's evidence at `quantities.py:4–5`.
+
+Open that demo root in VS Code with CodeTrace installed. Configure the same Service URL and absolute Token File path. Run **CodeTrace: Open Review by ID** with the dashboard's Job ID to see the same finding. **Start Deterministic Review** also submits from VS Code. Follow the [4B walkthrough](docs/stage-4b.md) for installation, stale evidence, cancellation, retry, and restart checks.
+
+The equivalent CLI flow, in a second terminal, uses the returned UUIDs:
 
 ```sh
-backend/.venv/bin/codetrace-server repositories register /tmp/codetrace-stage4a-demo --trust --name ReviewDemo --data-dir /tmp/codetrace-stage4a
+backend/.venv/bin/codetrace-server repositories register /tmp/codetrace-stage4b-demo --trust --name ReviewDemo --data-dir /tmp/codetrace-stage4b
 repo_id='<returned repository UUID>'
-backend/.venv/bin/codetrace-server reviews start "$repo_id" --scope unstaged --idempotency-key demo-review-001 --data-dir /tmp/codetrace-stage4a
+backend/.venv/bin/codetrace-server reviews start "$repo_id" --scope unstaged --idempotency-key demo-review-001 --data-dir /tmp/codetrace-stage4b
 job_id='<returned job UUID>'
-backend/.venv/bin/codetrace-server jobs wait "$job_id" --data-dir /tmp/codetrace-stage4a
+backend/.venv/bin/codetrace-server jobs wait "$job_id" --data-dir /tmp/codetrace-stage4b
 ```
 
 Expect a PY001 warning at `quantities.py:4–5`. Results include scope/fingerprint, validated evidence locations, skips/parse failures, counts/limitations, and finish-time staleness. No findings means only that these checks found none; no-checks cases are explicit. Source attribution remains unknown. The [4A walkthrough](docs/stage-4a.md) includes copyable commands, cancellation/retry, restart, and expected outcomes.
@@ -50,9 +56,31 @@ sequenceDiagram
 
 Queued work survives restart; running work becomes interrupted and requires explicit retry. Cancellation is cooperative. Full source/diffs are not stored; job metadata and static finding text/locations are. Removing a registration cascades its reviews. Backend 0.5.0 upgrades schema 1 to 2 with a private pre-migration backup; stop the old service before setup/restart. See [database operations](docs/database.md).
 
+```mermaid
+sequenceDiagram
+    participant Browser as Dashboard
+    participant API as Shared local backend
+    participant DB as SQLite jobs and findings
+    participant Editor as VS Code
+    Browser->>API: Submit scope, fingerprint, idempotency key
+    API->>DB: Persist job before dispatch
+    API-->>Browser: Job UUID
+    Browser->>API: Poll selected job
+    API->>DB: Store validated deterministic findings
+    API-->>Browser: Status, result, finding UUIDs
+    Editor->>API: Open the same job UUID
+    API-->>Editor: The same persisted result and finding UUIDs
+    Editor->>API: Fetch scope with stored fingerprint and paths
+    alt Inputs still match
+        API-->>Editor: Ephemeral source for validated evidence
+    else Inputs changed
+        API-->>Editor: Stale error and preserved historical finding
+    end
+```
+
 ## Architecture roadmap
 
-The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs and one deterministic review rule are implemented through CLI/API; richer context, AI, and review UI remain planned.
+The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, and both-client review controls are implemented; richer context, AI, feedback, and evaluation remain planned.
 
 ```mermaid
 flowchart LR
@@ -231,6 +259,8 @@ npm run test:host
 
 After backend setup, the editor test downloads a test editor, matching CI, and owns a disposable backend, profile, and repository. It checks cookie/editor identity and fingerprint parity, scope contents, source diffs, new/deleted-range navigation, untracked inspection, stale rejection, reconnect, unchanged final source/index, and a backend that survives editor exit. The test runner supports current macOS app bundles whose executable is named `Code`.
 
+For the complete Chromium → service restart → real editor workflow, first build the dashboard and install its Chromium dependency, then run `npm --prefix extension run test:vertical`. It checks matching persisted job/finding IDs and evidence in both interfaces.
+
 To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applications/Visual Studio Code.app/Contents/MacOS/Code'` before `npm run test:host`.
 
 ## Delivery checkpoints
@@ -239,8 +269,8 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | --- | --- | --- |
 | 1 | Workspace and saved-change inspection | Implemented; its stdio transport is superseded by 3B. |
 | 2 | Authenticated local backend, migrations, repository API, CLI start/health | 2A and 2B implemented and verified locally. |
-| 3 | Dashboard changes workflow and extension migration to the shared API | 3A and 3B implemented and verified locally; review integration follows in 4B. |
-| 4 | Persistent review jobs, offline findings, shared history and feedback | 4A backend/CLI and PY001 implemented; next: 4B review UI. The first both-client review milestone finishes at 4B. |
+| 3 | Dashboard changes workflow and extension migration to the shared API | 3A and 3B implemented; shared review integration completed in 4B. |
+| 4 | Persistent review jobs, offline findings, shared history and feedback | 4A and 4B implemented: first both-client review milestone complete. Next: 4C history, feedback, retention/deletion. |
 | 5 | Optional validated local-model review | Planned. |
 | 6 | Incremental indexing and explainable related-context retrieval | Planned. |
 | 7 | Source evidence, opt-in provenance adapter, and run comparison | Planned. |
@@ -257,7 +287,7 @@ Setup is explicit: `setup-backend.sh` prepares the locked API environment; `setu
 npm --prefix extension run package
 ```
 
-Use VS Code's **Extensions → Install from VSIX** to install `extension/codetrace-local-review-0.2.0.vsix`. It includes the MIT license and HTTP client, with no Python engine or token. Configure the separately started backend and register your trusted workspace first.
+Use VS Code's **Extensions → Install from VSIX** to install `extension/codetrace-local-review-0.3.0.vsix`. It includes the MIT license and HTTP client, with no Python engine or token. Configure the separately started backend and register your trusted workspace first.
 
 [Setup](docs/setup.md) · [Architecture](docs/architecture.md) · [API reference](docs/api.md) · [Database operations](docs/database.md) · [Historical stdio protocol](docs/protocol.md) · [Privacy](docs/privacy.md) · [Delivery stages](docs/stages.md) · [Status](docs/status.md)
 

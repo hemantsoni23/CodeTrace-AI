@@ -51,3 +51,9 @@ Source is collected transiently to capture and recheck the submitted scope finge
 Idempotency keys are hashed at rest and remain associated with their jobs until deletion. A submitted job can continue after its client disconnects or signs out. Queued jobs resume after restart with their original fingerprint; interrupted running work requires explicit retry. Finish-time staleness is stored as a past check, not live freshness.
 
 Removing a registration deletes its jobs/findings and clears selection, while leaving source/Git files intact. Independent backups can retain the previous review metadata and paths. Queue/job caps bound this checkpoint; more complete retention/history deletion controls follow later. No model or source-attribution adapter is enabled.
+
+## Stage 4B review clients
+
+Both interfaces submit explicit authenticated review/cancel/retry requests to the same backend. Submission keys stay in client memory for ambiguous retries; only their backend hashes persist. The dashboard keeps no source, findings, credentials, or job cache in browser storage. Its `#review=UUID` fragment contains a job ID only. The editor displays persisted metadata in native trees/read-only virtual documents and validates repository membership and local navigation paths.
+
+Opening evidence fetches transient source with the original scope fingerprint and complete selected paths. Changed inputs produce a stale error while historical finding metadata remains available. Opened views are historical: freshness is checked on opening, not continuously. Browser/editor internals can retain document content independently of cleared client maps. Closing clients stops polling and leaves the separately running backend job intact. No model, source adapter, or external transmission is introduced.

@@ -20,6 +20,8 @@ async function register(page: Page, root: string, name: string) {
 }
 
 test.beforeEach(async ({ request }) => {
+  const fixture = JSON.parse(await readFile('test-results/workspace.json', 'utf8'));
+  for (const root of [fixture.first, fixture.second]) await writeFile(path.join(root, 'sample.py'), 'value = \"<img src=x onerror=alert(1)>\"\n');
   const headers = { Authorization: `Bearer ${'e'.repeat(43)}` };
   const page = await request.get('/api/v1/repositories', { headers });
   expect(page.ok()).toBe(true);
@@ -99,4 +101,45 @@ test('mobile layout stays within viewport and keyboard can reach the connection 
   await expect(page.getByLabel('After range 1')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'test-results/mobile.png', fullPage: true });
+});
+
+
+test('persisted reviews, deep links, matching evidence, stale refusal, separate scopes and explicit untracked selection', async ({ page }) => {
+  const fixture = JSON.parse(await readFile('test-results/workspace.json', 'utf8'));
+  await writeFile(path.join(fixture.first, 'sample.py'), 'try:\n    work()\nexcept:\n    pass\n');
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await signIn(page); await register(page, fixture.first, 'Review demo');
+  await page.getByRole('button', { name: 'Review unstaged snapshot', exact: true }).click();
+  await page.getByRole('button', { name: 'Start deterministic review', exact: true }).click();
+  await expect(page.getByRole('button', { name: /Open evidence/ })).toBeVisible();
+  const url = page.url(); expect(url).toMatch(/#review=[a-f0-9-]{36}$/);
+  const findingId = await page.locator('[data-finding-id]').getAttribute('data-finding-id');
+  await page.getByRole('button', { name: /Open evidence/ }).click();
+  await expect(page.getByLabel('Validated finding evidence')).toBeVisible();
+  await expect(page.locator('.evidence-line')).toHaveCount(2);
+  await page.getByLabel('Validated finding evidence').getByRole('link', { name: /Old/ }).click();
+  expect(page.url()).toBe(url);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: 'test-results/review-desktop.png', fullPage: true });
+  await page.reload();
+  await expect(page.locator(`[data-finding-id="${findingId}"]`)).toBeVisible();
+  expect(page.url()).toBe(url);
+  await writeFile(path.join(fixture.first, 'sample.py'), 'value = 3\n');
+  await page.getByRole('button', { name: /Open evidence/ }).click();
+  await expect(page.getByText(/Evidence is stale/)).toBeVisible();
+  await expect(page.getByLabel('Validated finding evidence')).toHaveCount(0);
+  await expect(page.locator(`[data-finding-id="${findingId}"]`)).toBeVisible();
+  await page.getByLabel('Review scope').selectOption('staged');
+  await page.getByRole('button', { name: 'Start deterministic review', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Review detail' }).getByText('0 warnings', { exact: false })).toBeVisible();
+  await page.getByLabel('Review scope').selectOption('untracked');
+  await expect(page.getByRole('button', { name: 'Start deterministic review' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'new helper.py' }).check();
+  await page.getByRole('button', { name: 'Start deterministic review', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Review detail' }).getByText('1 / 1 files checked')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: 'test-results/review-mobile.png', fullPage: true });
+  expect(errors).toEqual([]);
 });

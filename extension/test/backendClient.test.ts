@@ -7,6 +7,7 @@ import path from 'node:path';
 import test, { TestContext } from 'node:test';
 import { BackendClient } from '../src/backendClient';
 import { readToken, serviceAddress } from '../src/credentials';
+import { reviewJob } from './reviewFixture';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const instance = '22222222-2222-4222-8222-222222222222';
@@ -25,7 +26,7 @@ async function fixture(t: TestContext) {
   }, branch: 'main', head: null, is_active: true, created_at: '', updated_at: '' };
   const snapshot = (scope: string) => ({ repository_id: id, scope, snapshot_hash: hash,
     base_ref: null, captured_at: '', limits: repository.limits, limitations: [], untracked: ['space & name.py'], files: [] });
-  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes'] };
+  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs'] };
   const received: { method?: string; url?: string; authorization?: string }[] = [];
   let handler: ((request: IncomingMessage, response: ServerResponse) => boolean) | undefined;
   const server = createServer((request, response) => {
@@ -189,4 +190,52 @@ test('workspace aliases are revalidated before requesting another snapshot', asy
   await f.client.connect(alias);
   await rm(alias); await symlink(replacement, alias);
   await assert.rejects(f.client.refresh(), error => (error as { code: string }).code === 'WORKSPACE_CHANGED');
+});
+
+
+test('review submission uses bearer/idempotency and evidence requests preserve the complete untracked selection', async t => {
+  const f = await fixture(t); await f.client.connect(f.root);
+  let payload: unknown, key: string | undefined;
+  f.handle((request, response) => {
+    if (request.url === '/api/v1/reviews') {
+      key = request.headers['idempotency-key'] as string;
+      let body = ''; request.setEncoding('utf8'); request.on('data', chunk => { body += chunk; });
+      request.on('end', () => { payload = JSON.parse(body); response.writeHead(202, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(reviewJob)); });
+      return true;
+    }
+    if (request.url === `/api/v1/jobs/${reviewJob.id}`) {
+      response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(reviewJob)); return true;
+    }
+    if (request.url?.includes('/diff?')) {
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ ...f.snapshot('untracked'), files: [{ path: 'sample.py', old_path: null, status: 'added', additions: 4, deletions: 0, skip_reason: null, hunks: [], target_hash: hash, before: '', after: 'try:\n    work()\nexcept:\n    pass\n', diff: '', added_lines: [1,2,3,4], removed_lines: [] }] })); return true;
+    }
+    return false;
+  });
+  const created = await f.client.startReview({ scope: 'untracked', paths: reviewJob.paths }, 'submission-key');
+  assert.equal(created.id, reviewJob.id); assert.equal(key, 'submission-key');
+  assert.deepEqual(payload, { repository_id: id, scope: 'untracked', paths: reviewJob.paths });
+  const evidence = await f.client.evidence(created.id, created.result!.findings![0].id);
+  assert.equal(evidence.finding.id, created.result!.findings![0].id);
+  const query = new URL(f.received.find(item => item.url?.includes('/diff?'))!.url!, f.address).searchParams;
+  assert.deepEqual(query.getAll('path'), reviewJob.paths); assert.equal(query.get('snapshot_hash'), hash);
+});
+
+test('cancel/retry validate the parent and send explicit POST actions with retry idempotency', async t => {
+  const f = await fixture(t); await f.client.connect(f.root);
+  const actions: { path: string; key: string | undefined }[] = [];
+  f.handle((request, response) => {
+    if (!request.url?.startsWith(`/api/v1/jobs/${reviewJob.id}`)) return false;
+    const retry = request.url.endsWith('/retry');
+    if (request.method === 'POST') actions.push({ path: request.url, key: request.headers['idempotency-key'] as string | undefined });
+    response.writeHead(retry ? 202 : 200, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify(retry ? { ...reviewJob, id: instance, status: 'queued', result: null, retry_of: reviewJob.id }
+      : { ...reviewJob, status: 'cancelled', result: null }));
+    return true;
+  });
+  assert.equal((await f.client.job(` ${reviewJob.id.toUpperCase()} `)).id, reviewJob.id);
+  assert.equal((await f.client.changeJob(reviewJob.id, 'cancel')).status, 'cancelled');
+  assert.equal((await f.client.changeJob(reviewJob.id, 'retry', 'retry-key')).retry_of, reviewJob.id);
+  assert.deepEqual(actions, [{ path: `/api/v1/jobs/${reviewJob.id}/cancel`, key: undefined }, { path: `/api/v1/jobs/${reviewJob.id}/retry`, key: 'retry-key' }]);
+  await assert.rejects(f.client.job('../jobs'), /valid review UUID/);
 });

@@ -9,6 +9,11 @@ export type Diff = Schemas['DiffResponse'];
 export type DiffFile = Schemas['DiffFile'];
 export type Scope = Changes['scope'];
 export type Status = Schemas['ServiceStatus'];
+export type ReviewJob = Schemas['ReviewJob'];
+export type JobSummary = Schemas['JobSummary'];
+export type Finding = Schemas['Finding'];
+export type ReviewCreate = Schemas['ReviewCreate'];
+export type JobPage = Schemas['JobPage'];
 type Session = Schemas['SessionResult'];
 
 export class ApiError extends Error {
@@ -100,6 +105,30 @@ export class ApiClient {
     if (hash) query.set('snapshot_hash', hash);
     if (filePath) query.set('path', filePath);
     return this.request<Diff>(`/repositories/${encodeURIComponent(id)}/diff?${query}`, { signal });
+  }
+
+  jobs(repositoryId: string, signal?: AbortSignal) {
+    return this.request<JobPage>(`/jobs?repository_id=${encodeURIComponent(repositoryId)}&limit=20`, { signal });
+  }
+  job(id: string, signal?: AbortSignal) {
+    return this.request<ReviewJob>(`/jobs/${encodeURIComponent(id)}`, { signal });
+  }
+  startReview(payload: ReviewCreate, key: string, signal?: AbortSignal) {
+    return this.request<ReviewJob>('/reviews', { method: 'POST', body: JSON.stringify(payload),
+      headers: { 'Idempotency-Key': key }, signal });
+  }
+  cancelReview(id: string, signal?: AbortSignal) {
+    return this.request<ReviewJob>(`/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST', signal });
+  }
+  retryReview(id: string, key: string, signal?: AbortSignal) {
+    return this.request<ReviewJob>(`/jobs/${encodeURIComponent(id)}/retry`, {
+      method: 'POST', headers: { 'Idempotency-Key': key }, signal,
+    });
+  }
+  reviewEvidence(job: ReviewJob, signal?: AbortSignal) {
+    const query = new URLSearchParams({ scope: job.scope, snapshot_hash: job.snapshot_hash });
+    for (const filePath of job.paths) query.append('path', filePath);
+    return this.request<Diff>(`/repositories/${encodeURIComponent(job.repository_id)}/diff?${query}`, { signal });
   }
 }
 

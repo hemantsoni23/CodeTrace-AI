@@ -29,14 +29,34 @@ test('actual backend shares cookie/editor identities and fingerprints across rec
     assert.equal((await jsonRequest(fixture.address, '/api/v1/health')).status, 200, 'disconnect does not stop the service');
     client = new BackendClient(fixture.address, fixture.tokenFile);
     await client.connect(fixture.workspace);
+    const source = 'try:\n    work()\nexcept:\n    pass\n';
+    await writeFile(path.join(fixture.workspace, 'sample.py'), source);
+    const submitted = await jsonRequest(fixture.address, '/api/v1/reviews', 'POST', headers, { repository_id: repository.id, scope: 'unstaged' });
+    assert.equal(submitted.status, 202);
+    let job = await client.job(submitted.body.id);
+    const deadline = Date.now() + 5000;
+    while (['queued', 'running'].includes(job.status) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 50)); job = await client.job(job.id);
+    }
+    assert.equal(job.status, 'completed'); assert.equal(job.result?.findings?.length, 1);
+    const findingId = job.result!.findings![0].id;
+    assert.equal((await client.evidence(job.id, findingId)).file.after, source);
+    assert.ok((await client.jobs()).items.some(item => item.id === job.id));
     await fixture.stop(); await fixture.start();
     await assert.rejects(client.refresh(), error => (error as { code: string }).code === 'SERVICE_RESTARTED');
     assert.equal((await jsonRequest(fixture.address, '/api/v1/status', 'GET', headers)).status, 401, 'restart revokes browser sessions');
     client.dispose(); client = new BackendClient(fixture.address, fixture.tokenFile);
     assert.equal((await client.connect(fixture.workspace)).id, repository.id);
+    const persisted = await client.job(job.id);
+    assert.deepEqual(persisted, job);
+    assert.equal((await client.evidence(job.id, findingId)).finding.id, findingId);
     const restored = await client.refresh();
     assert.ok(restored.unstaged.files.some(file => file.path === 'sample.py'));
     const freshHeaders = await fixture.browserHeaders();
+    const browserJob = await jsonRequest(fixture.address, `/api/v1/jobs/${job.id}`, 'GET', freshHeaders);
+    assert.deepEqual(browserJob.body, persisted);
+    await writeFile(path.join(fixture.workspace, 'sample.py'), source + '# changed\n');
+    await assert.rejects(client.evidence(job.id, findingId), error => (error as { code: string }).code === 'SNAPSHOT_CHANGED');
     assert.equal((await jsonRequest(fixture.address, `/api/v1/repositories/${repository.id}`, 'DELETE', freshHeaders)).status, 204);
     await assert.rejects(client.refresh(), error => (error as { code: string }).code === 'REPOSITORY_NOT_FOUND');
   } finally { client?.dispose(); await fixture.dispose(); }

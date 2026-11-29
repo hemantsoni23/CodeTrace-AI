@@ -1,6 +1,6 @@
 # Architecture
 
-The browser dashboard, VS Code extension, and CLI now use one shared local backend. The backend owns authentication, trusted repository registrations, persistence, and bounded Git snapshots. Checkpoint 4A adds persistent CLI/API review jobs and one deterministic rule; review UI and AI analysis remain planned.
+The browser dashboard, VS Code extension, and CLI now use one shared local backend. The backend owns authentication, trusted repository registrations, persistence, and bounded Git snapshots. Checkpoints 4A–4B add persistent jobs, one deterministic rule, and shared review controls/evidence in both clients; AI analysis remains planned.
 
 ## Shared inspection clients
 
@@ -75,7 +75,7 @@ Canonical workspace matching scans paginated registrations and requires the exac
 
 Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
 
-`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension remains 0.2.0/API 1; backend 4A is 0.5.0 with database schema 2. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.3.0/API 1; backend 4A is 0.5.0 with database schema 2. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
 
 ## Current implementation: 4A review jobs
 
@@ -101,7 +101,13 @@ PY001 finds a bare handler with a pass-only body on changed after-side lines, co
 
 Results store stable IDs, static explanatory text, paths/line ranges, analyzed fingerprints, settings/counts/skips/limitations, timestamps and safe errors. Completion records a final freshness check; later changes require another comparison. Removing a registration cascades jobs/findings and never recreates deleted records from an in-flight worker. Backups retain prior metadata. The worker is bounded at 100 pending jobs, 1,000 retained jobs, and 100 findings/job; repository limits and post-parse AST traversal bounds also apply.
 
-Five new authenticated operations and the CLI expose submit/list/detail/cancel/retry. Existing clients still inspect changes; 4B adds their review controls and finding views. See the [4A walkthrough](stage-4a.md), [API reference](api.md), and [job decision](decisions/0004-review-jobs.md).
+Five new authenticated operations and the CLI expose submit/list/detail/cancel/retry. Both clients now expose review controls and finding/evidence views through these operations. See the [4A walkthrough](stage-4a.md), [API reference](api.md), and [job decision](decisions/0004-review-jobs.md).
+
+## Current implementation: 4B review clients
+
+The dashboard submits from an inspected snapshot or an explicit scope form, and resolves `#review=UUID` links to repository/run detail. React cleanup aborts obsolete reads and discards source on selection/session changes. Native VS Code Reviews tree items open read-only job documents and validated snapshot evidence. Both clients poll selected pending jobs with a one-second delay after each response, stop on errors, retain ambiguous mutation keys in memory, and offer explicit cancel/retry/refresh. Latest 20 jobs and opening by UUID provide initial shared history.
+
+Evidence requests carry the original fingerprint and all selected untracked paths. Clients validate identity/scope/hash, finding membership, and added after-side ranges; the editor also revalidates workspace-relative paths. A changed snapshot leaves the original finding visible and refuses source navigation. No stored source snapshot or duplicated rule engine is introduced. See the [client decision](decisions/0005-review-clients.md) and [walkthrough](stage-4b.md).
 
 ## Target shared platform
 
@@ -123,7 +129,7 @@ flowchart LR
     Adapter["Opt-in provenance adapter"] -. recorded evidence .-> API
 ```
 
-The target diagram includes the implemented API/registry/dashboard/editor, review-job worker, and PY001 check, plus planned richer context/model/review UI components. One explicitly started backend serves both clients. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery will be persisted.
+The target diagram includes the implemented API/registry/dashboard/editor, review-job worker, and PY001 check, plus planned richer context/model/feedback components. One explicitly started backend serves both clients. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery are persisted.
 
 The backend binds to `127.0.0.1` on a configurable port. A restrictive local token file authenticates non-browser requests. The dashboard is served from the same origin and exchanges the entered token for an HTTP-only, same-site cookie; state-changing requests require origin checks and CSRF protection. Tokens never belong in URLs, logs, or browser storage. Unauthenticated health exposes minimal readiness only; detailed health is authenticated. No wildcard CORS or arbitrary unregistered review paths are accepted.
 
@@ -136,9 +142,9 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 1. **2A–2B complete:** the backend, CLI, API/authentication, migrations, and repository registry exist. The backend reuses the engine package.
 2. **3A complete:** `dashboard/` provides the same-origin authentication/repository/change workflow.
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
-4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B next:** display/control those reviews in both clients to complete the first end-to-end review milestone.
+4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C next:** filtered history, feedback, retention, and deletion.
 
-Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented; review/evaluation functionality remains planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
+Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented; advanced history/evaluation/model functionality remains planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
 
 These boundaries reduce accidental path escape and execution through common Git integrations; they do not make trusted local tooling into a sandbox. Concurrent filesystem changes remain a limitation.
 

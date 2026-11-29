@@ -17,7 +17,7 @@ export async function run(): Promise<void> {
   assert.ok(commands.includes('codetrace.refresh'));
   assert.ok(commands.includes('codetrace.reconnect'));
   assert.ok(!commands.includes('codetrace.restart'), 'stdio restart command is retired');
-  assert.ok(!commands.includes('codetrace.review'), 'editor review controls arrive in 4B');
+  assert.ok(commands.includes('codetrace.review'));
   assert.ok(vscode.workspace.isTrusted);
   const result = await vscode.commands.executeCommand<EditorInspection>('codetrace.refresh');
   assert.ok(result);
@@ -56,6 +56,36 @@ export async function run(): Promise<void> {
   assert.equal(reconnected?.repository.id, result.repository.id);
   assert.equal(reconnected?.unstaged.snapshot_hash, result.unstaged.snapshot_hash);
   assert.equal(await readFile(path.join(root, 'sample.py'), 'utf8'), 'value = 2\n');
+  const reviewSource = 'try:\n    work()\nexcept:\n    pass\n';
+  await writeFile(path.join(root, 'sample.py'), reviewSource);
+  let reviewId = process.env.CODETRACE_SHARED_REVIEW_ID;
+  if (!reviewId) {
+    const submitted = await jsonRequest(address, '/api/v1/reviews', 'POST', headers, { repository_id: result.repository.id, scope: 'unstaged' });
+    assert.equal(submitted.status, 202); reviewId = submitted.body.id;
+  }
+  let review = await vscode.commands.executeCommand<import('../src/apiTypes').ReviewJob>('codetrace.openReview', reviewId);
+  const deadline = Date.now() + 5000;
+  while (review && ['queued', 'running'].includes(review.status) && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    review = await vscode.commands.executeCommand('codetrace.openReview', reviewId);
+  }
+  assert.equal(review?.status, 'completed');
+  const finding = review!.result!.findings![0]; assert.ok(finding);
+  if (process.env.CODETRACE_SHARED_FINDING_ID) assert.equal(finding.id, process.env.CODETRACE_SHARED_FINDING_ID);
+  const browserReview = await jsonRequest(address, `/api/v1/jobs/${reviewId}`, 'GET', headers);
+  assert.deepEqual(browserReview.body, review);
+  assert.ok(vscode.window.activeTextEditor?.document.getText().includes(finding.id));
+  await vscode.commands.executeCommand('codetrace.openFinding', finding.id);
+  assert.equal(vscode.window.activeTextEditor?.document.getText(), reviewSource);
+  assert.equal(vscode.window.activeTextEditor?.selection.start.line, 2);
+  await writeFile(path.join(root, 'sample.py'), reviewSource + '# changed\n');
+  await assert.rejects(async () => vscode.commands.executeCommand('codetrace.openFinding', finding.id), /Saved scope changed/);
+  assert.equal((await jsonRequest(address, `/api/v1/jobs/${reviewId}`, 'GET', headers)).body.result.findings[0].id, finding.id);
+  await writeFile(path.join(root, 'sample.py'), reviewSource);
+  const editorStarted = await vscode.commands.executeCommand<import('../src/apiTypes').ReviewJob>('codetrace.review', 'unstaged');
+  assert.ok(editorStarted);
+  assert.equal((await jsonRequest(address, `/api/v1/jobs/${editorStarted.id}`, 'GET', headers)).body.id, editorStarted.id);
+  await writeFile(path.join(root, 'sample.py'), 'value = 2\n');
   const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   assert.equal(execFileSync('git', ['show', ':sample.py'], { cwd: root, encoding: 'utf8', env: gitEnv }), 'value = 1\n');
 }

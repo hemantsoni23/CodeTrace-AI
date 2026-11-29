@@ -1,8 +1,8 @@
 {
   "name": "codetrace-local-review",
   "displayName": "CodeTrace",
-  "description": "Inspect registered local repositories through the shared CodeTrace backend.",
-  "version": "0.2.0",
+  "description": "Review saved Python changes through one local backend with persisted findings and validated evidence.",
+  "version": "0.3.0",
   "publisher": "codetrace-local",
   "license": "MIT",
   "engines": {
@@ -16,7 +16,8 @@
   ],
   "main": "./out/src/extension.js",
   "activationEvents": [
-    "onView:codetrace.changes"
+    "onView:codetrace.changes",
+    "onView:codetrace.reviews"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -33,7 +34,8 @@
     "test": "npm run compile && node --test out/test/*.test.js",
     "test:host": "npm run compile && node out/test/runHost.js",
     "package": "vsce package --no-dependencies --allow-missing-repository",
-    "test:integration": "npm run compile && node --test out/test/backend.integration.js"
+    "test:integration": "npm run compile && node --test out/test/backend.integration.js",
+    "test:vertical": "npm run compile && node out/test/runHost.js --browser"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -67,6 +69,41 @@
         "command": "codetrace.openDashboard",
         "title": "CodeTrace: Open Dashboard",
         "icon": "$(link-external)"
+      },
+      {
+        "command": "codetrace.review",
+        "title": "CodeTrace: Start Deterministic Review",
+        "icon": "$(play)"
+      },
+      {
+        "command": "codetrace.refreshReviews",
+        "title": "CodeTrace: Refresh Reviews",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "codetrace.openReview",
+        "title": "CodeTrace: Open Review by ID",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "codetrace.cancelReview",
+        "title": "CodeTrace: Cancel Review",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "codetrace.retryReview",
+        "title": "CodeTrace: Retry Review with Current Saved Inputs",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "codetrace.openFinding",
+        "title": "CodeTrace: Open Finding Evidence",
+        "icon": "$(search)"
+      },
+      {
+        "command": "codetrace.openReviewDashboard",
+        "title": "CodeTrace: Open Review in Dashboard",
+        "icon": "$(link-external)"
       }
     ],
     "viewsContainers": {
@@ -83,6 +120,10 @@
         {
           "id": "codetrace.changes",
           "name": "Changes"
+        },
+        {
+          "id": "codetrace.reviews",
+          "name": "Reviews"
         }
       ]
     },
@@ -100,6 +141,46 @@
         {
           "command": "codetrace.settings",
           "when": "view == codetrace.changes"
+        },
+        {
+          "command": "codetrace.review",
+          "when": "view == codetrace.reviews",
+          "group": "navigation@0"
+        },
+        {
+          "command": "codetrace.refreshReviews",
+          "when": "view == codetrace.reviews",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codetrace.openReview",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.openFinding",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.cancelReview",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.retryReview",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.openReviewDashboard",
+          "when": "view == codetrace.reviews"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "codetrace.cancelReview",
+          "when": "view == codetrace.reviews && viewItem == pendingReview"
+        },
+        {
+          "command": "codetrace.retryReview",
+          "when": "view == codetrace.reviews && viewItem == retryableReview"
         }
       ]
     },

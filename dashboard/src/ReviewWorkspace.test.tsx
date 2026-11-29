@@ -1,0 +1,105 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiClient, ApiError, type Diff, type Finding, type Repository, type ReviewJob } from './api';
+import { ReviewWorkspace } from './ReviewWorkspace';
+import { evidenceFile } from './reviews';
+
+const id = '11111111-1111-4111-8111-111111111111';
+const hash = 'a'.repeat(64);
+const repository: Repository = { id, name: 'Demo', root: '/tmp/demo', exclusions: [], limits: { max_files: 20, max_file_bytes: 524288, max_context_bytes: 204800 }, is_active: true, created_at: '', updated_at: '' };
+const finding: Finding = { id: '22222222-2222-4222-8222-222222222222', fingerprint: hash, rule_id: 'PY001', rule_version: 1, category: 'correctness', severity: 'warning', title: '<img src=x onerror=alert(1)>', description: 'Description', path: 'sample.py', side: 'after', line_start: 3, line_end: 4, snapshot_hash: hash, location_status: 'validated', evidence: 'New bare handler', suggested_action: 'Handle the expected exception', source_attribution: 'unknown' };
+const job: ReviewJob = { id: '33333333-3333-4333-8333-333333333333', repository_id: id, kind: 'review', status: 'completed', stage: null, scope: 'unstaged', paths: [], snapshot_hash: hash, base_ref: null, limits: repository.limits, exclusions: [], retry_of: null, cancel_requested: false, created_at: '2026-11-29T00:00:00Z', started_at: null, finished_at: '2026-11-29T00:00:01Z', error_code: null, error_message: null, result: { provider: 'deterministic', summary: '1 warning', files_considered: 1, files_analyzed: 1, checks_run: 1, skipped: [], limitations: ['Heuristic only'], stale_at_completion: false, findings: [finding] } };
+const diff: Diff = { repository_id: id, scope: 'unstaged', snapshot_hash: hash, base_ref: null, captured_at: '', limits: repository.limits, limitations: [], untracked: [], files: [{ path: 'sample.py', old_path: null, status: 'modified', before: '', after: 'try:\n    work()\nexcept:\n    pass\n', diff: '', hunks: [{ old_start: 0, old_count: 0, new_start: 1, new_count: 4 }], added_lines: [1, 2, 3, 4], removed_lines: [], additions: 4, deletions: 0, target_hash: hash, skip_reason: null }] };
+
+function setup(selected: ReviewJob = job) {
+  const api = new ApiClient();
+  vi.spyOn(api, 'jobs').mockResolvedValue({ items: [selected], total: 1, offset: 0, limit: 20 });
+  vi.spyOn(api, 'job').mockResolvedValue(selected);
+  vi.spyOn(api, 'reviewEvidence').mockResolvedValue(diff);
+  const props = { api, repository, draft: null, jobId: selected.id, onOpenJob: vi.fn(), onError: vi.fn() };
+  return { api, props };
+}
+
+describe('review workflow', () => {
+  it('renders static finding text and opens validated source with highlighted lines', async () => {
+    const { api, props } = setup();
+    const { container } = render(<ReviewWorkspace {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Open evidence/ }));
+    expect(await screen.findByLabelText('Validated finding evidence')).toBeTruthy();
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelectorAll('.evidence-line')).toHaveLength(2);
+    expect(api.reviewEvidence).toHaveBeenCalledWith(job, expect.any(AbortSignal));
+    expect(screen.getByText(/Finding ID/).textContent).toContain(finding.id);
+  });
+
+  it('removes previously opened source when a later evidence check is stale', async () => {
+    const { api, props } = setup(); render(<ReviewWorkspace {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Open evidence/ }));
+    await screen.findByLabelText('Validated finding evidence');
+    vi.mocked(api.reviewEvidence).mockRejectedValue(new ApiError('SNAPSHOT_CHANGED', 'Changed', 409));
+    fireEvent.click(screen.getByRole('button', { name: /Open evidence/ }));
+    expect(await screen.findByText(/Evidence is stale/)).toBeTruthy();
+    expect(screen.queryByLabelText('Validated finding evidence')).toBeNull();
+    expect(screen.getByText(finding.title)).toBeTruthy();
+  });
+
+  it('polls pending jobs to completion and aborts outstanding reads on unmount', async () => {
+    const { api, props } = setup({ ...job, status: 'running', stage: 'running_checks', result: null });
+    vi.mocked(api.job).mockResolvedValueOnce({ ...job, status: 'running', stage: 'running_checks', result: null }).mockResolvedValue(job);
+    const { unmount } = render(<ReviewWorkspace {...props} />);
+    await screen.findAllByText('running_checks');
+    await screen.findByRole('button', { name: /Open evidence/ }, { timeout: 2000 });
+    const signal = vi.mocked(api.job).mock.calls[0][1]!;
+    unmount(); expect(signal.aborted).toBe(true);
+  });
+
+  it('reuses the idempotency key after an ambiguous submission failure', async () => {
+    const { api, props } = setup();
+    vi.spyOn(api, 'startReview').mockRejectedValueOnce(new ApiError('SERVICE_UNAVAILABLE', 'Lost response')).mockResolvedValue(job);
+    render(<ReviewWorkspace {...props} jobId={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start deterministic review' }));
+    await screen.findByText(/Lost response/);
+    fireEvent.click(screen.getByRole('button', { name: 'Start deterministic review' }));
+    await waitFor(() => expect(props.onOpenJob).toHaveBeenCalledWith(job.id));
+    const calls = vi.mocked(api.startReview).mock.calls;
+    expect(calls[0][1]).toBe(calls[1][1]);
+    expect(calls[0][0]).toEqual({ repository_id: id, scope: 'unstaged', paths: [], snapshot_hash: null });
+  });
+
+  it('cancels a pending job and retries as a different persisted run', async () => {
+    const cancelled: ReviewJob = { ...job, status: 'cancelled', result: null };
+    const { api, props } = setup({ ...job, status: 'queued', result: null });
+    vi.spyOn(api, 'cancelReview').mockImplementation(async () => { vi.mocked(api.job).mockResolvedValue(cancelled); return cancelled; });
+    vi.spyOn(api, 'retryReview').mockResolvedValue({ ...job, id, retry_of: job.id });
+    render(<ReviewWorkspace {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel review' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry with current saved inputs' }));
+    await waitFor(() => expect(props.onOpenJob).toHaveBeenCalledWith(id));
+    expect(api.retryReview).toHaveBeenCalledWith(job.id, expect.any(String), expect.any(AbortSignal));
+  });
+
+  it('stops on session expiry and rejects a job from another repository', async () => {
+    const { api, props } = setup();
+    vi.mocked(api.job).mockRejectedValue(new ApiError('UNAUTHENTICATED', 'Session ended', 401));
+    const { unmount } = render(<ReviewWorkspace {...props} />);
+    await screen.findByText(/Session ended/);
+    expect(props.onError).toHaveBeenCalledWith(expect.objectContaining({ status: 401 }));
+    unmount(); vi.mocked(api.job).mockResolvedValue({ ...job, repository_id: 'other' });
+    render(<ReviewWorkspace {...props} />);
+    await screen.findByText(/belongs to another repository/);
+    expect(screen.queryByText(finding.title)).toBeNull();
+  });
+
+  it('keeps no-checks and skipped results explicit', async () => {
+    const { props } = setup({ ...job, result: { ...job.result!, findings: [], checks_run: 0, summary: 'No checks ran.', skipped: [{ path: 'broken.py', reason: 'Parse failed' }] } });
+    render(<ReviewWorkspace {...props} />);
+    expect(await screen.findByText('No checks ran.')).toBeTruthy();
+    expect(screen.getByText(/0 checks/)).toBeTruthy();
+    expect(screen.getByText(/Parse failed/)).toBeTruthy();
+  });
+});
+
+it('rejects mismatched scope/hash, unvalidated/out-of-range/non-added evidence and traversal', () => {
+  for (const candidate of [{ ...diff, scope: 'staged' as const }, { ...diff, snapshot_hash: 'b'.repeat(64) }, { ...diff, repository_id: 'other' }]) expect(() => evidenceFile(job, finding, candidate)).toThrow(/does not match/);
+  for (const candidate of [{ ...finding, line_end: 99 }, { ...finding, path: '../sample.py' }, { ...finding, line_start: 5, line_end: 5 }]) expect(() => evidenceFile(job, candidate, diff)).toThrow();
+});

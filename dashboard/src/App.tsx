@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, errorText, type Repository, type Status } from './api';
+import { ApiClient, ApiError, errorText, type Repository, type Status, type ReviewCreate } from './api';
 import { ChangesView } from './ChangesView';
 import { Registration } from './Registration';
+import { ReviewWorkspace } from './ReviewWorkspace';
+import { reviewIdFromHash } from './reviews';
 
 const defaultApi = new ApiClient();
 
@@ -72,11 +74,25 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
+  const [tab, setTab] = useState<'changes' | 'reviews'>('changes');
+  const [reviewDraft, setReviewDraft] = useState<ReviewCreate | null>(null);
+  const [reviewId, setReviewId] = useState<string | null>(null);
   const removal = useRef<HTMLDialogElement>(null);
+  const loadEpoch = useRef(0);
 
   const load = useCallback(async () => {
+    const epoch = ++loadEpoch.current;
+    const requested = reviewIdFromHash();
+    if (requested) setReviewId(null);
     const [page, selected, service] = await Promise.all([api.repositories(), api.active(), api.status()]);
-    setRepositories(page.items); setTotal(page.total); setActive(selected.repository); setStatus(service);
+    if (epoch !== loadEpoch.current) return;
+    setRepositories(page.items); setTotal(page.total); setStatus(service);
+    if (requested) {
+      const job = await api.job(requested);
+      const root = page.items.find(item => item.id === job.repository_id) ?? await api.detail(job.repository_id);
+      if (epoch !== loadEpoch.current) return;
+      setActive(root); setReviewId(job.id); setTab('reviews'); setRegistering(false);
+    } else { setActive(selected.repository); setReviewId(null); }
   }, [api]);
 
   const perform = useCallback(async (action: () => Promise<void>) => {
@@ -87,11 +103,25 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
   }, [onError]);
 
   useEffect(() => { void perform(load); }, [perform, load]);
+  useEffect(() => {
+    const change = () => { if (reviewIdFromHash()) void perform(load); };
+    window.addEventListener('hashchange', change);
+    return () => window.removeEventListener('hashchange', change);
+  }, [perform, load]);
+
+  function openReview(id: string) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+      setError('Enter a valid review UUID.'); return;
+    }
+    const hash = `#review=${id}`;
+    if (window.location.hash === hash) { setReviewId(id); setTab('reviews'); }
+    else window.location.hash = hash;
+  }
 
   async function remove() {
     if (!active) return;
     setRemoving(true);
-    await perform(async () => { await api.remove(active.id); removal.current?.close(); setActive(null); await load(); });
+    await perform(async () => { await api.remove(active.id); window.history.replaceState(null, '', window.location.pathname); setReviewId(null); removal.current?.close(); setActive(null); await load(); });
     setRemoving(false);
   }
 
@@ -102,7 +132,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
       <nav aria-label="Registered repositories">{repositories.map(repository => <button key={repository.id}
         className={`repository-button ${active?.id === repository.id ? 'selected' : ''}`} disabled={busy}
         aria-current={active?.id === repository.id ? 'true' : undefined}
-        onClick={() => void perform(async () => { const selected = await api.select(repository.id); setActive(selected.repository); setRegistering(false); })}>
+        onClick={() => void perform(async () => { const selected = await api.select(repository.id); window.history.replaceState(null, '', window.location.pathname); setReviewId(null); setReviewDraft(null); setActive(selected.repository); setRegistering(false); })}>
         <span className="repo-avatar">{repository.name.slice(0, 1).toUpperCase()}</span><span><strong>{repository.name}</strong><small>{repository.root}</small></span>
       </button>)}</nav>
       {!repositories.length && !busy && <p className="empty">Register a trusted Git root to get started.</p>}
@@ -120,8 +150,14 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
       {error && <p className="notice error" role="alert">{error} <button disabled={busy} onClick={() => void perform(load)}>Retry</button></p>}
       {busy && <p role="status" className="operation-status">Updating repository workspace…</p>}
       {registering ? <Registration api={api} onError={onError} onCancel={() => setRegistering(false)} onRegistered={async repository => {
-        setActive(repository); setRegistering(false); await perform(load);
-      }} /> : active ? <ChangesView key={active.id} api={api} repository={active} onError={onError} onRemove={() => removal.current?.showModal()} /> :
+        window.history.replaceState(null, '', window.location.pathname); setReviewId(null); setReviewDraft(null); setActive(repository); setRegistering(false); await perform(load);
+      }} /> : active ? <>
+        <nav className="workspace-tabs" aria-label="Repository pages"><button aria-current={tab === 'changes' ? 'page' : undefined} onClick={() => setTab('changes')}>Changes</button>
+          <button aria-current={tab === 'reviews' ? 'page' : undefined} onClick={() => setTab('reviews')}>Reviews</button></nav>
+        {tab === 'changes' ? <ChangesView key={active.id} api={api} repository={active} onError={onError} onRemove={() => removal.current?.showModal()}
+          onReview={payload => { setReviewDraft(payload); setTab('reviews'); }} /> :
+          <ReviewWorkspace key={active.id} api={api} repository={active} draft={reviewDraft} jobId={reviewId} onOpenJob={openReview} onError={onError} />}
+      </> :
         !busy && <section className="empty-workspace"><p className="eyebrow">Ready when you are</p><h1>A clear view of your changes.</h1>
           <p>Register a trusted local repository or choose one from the sidebar.</p>
           <button className="primary" onClick={() => setRegistering(true)}>Add your first repository</button>

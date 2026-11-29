@@ -62,3 +62,17 @@ describe('same-origin API client', () => {
     await expect(new ApiClient().detail('id', controller.signal)).rejects.not.toBeInstanceOf(ApiError);
   });
 });
+
+it('posts review inputs with CSRF/idempotency and preserves every untracked evidence selection', async () => {
+  const fetcher = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ csrf_token: 'csrf' })));
+  vi.stubGlobal('fetch', fetcher);
+  const api = new ApiClient(); await api.restore();
+  const input = { repository_id: 'repo', scope: 'untracked' as const, paths: ['space & name.py', 'other.py'], snapshot_hash: null };
+  await api.startReview(input, 'submission-key');
+  await api.reviewEvidence({ ...input, snapshot_hash: 'a'.repeat(64) } as import('./api').ReviewJob);
+  const submission = fetcher.mock.calls[1][1];
+  expect(submission.method).toBe('POST'); expect(JSON.parse(submission.body)).toEqual(input);
+  expect(submission.headers.get('X-CSRF-Token')).toBe('csrf'); expect(submission.headers.get('Idempotency-Key')).toBe('submission-key');
+  const query = new URL(fetcher.mock.calls[2][0], 'http://127.0.0.1').searchParams;
+  expect(query.getAll('path')).toEqual(input.paths); expect(query.get('snapshot_hash')).toBe('a'.repeat(64));
+});

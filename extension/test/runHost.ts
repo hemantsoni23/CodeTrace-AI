@@ -16,6 +16,15 @@ async function main(): Promise<void> {
       'extensions.autoUpdate': false, 'chat.disableAIFeatures': true, 'git.enabled': false,
       'codetrace.serviceUrl': fixture.address, 'codetrace.tokenFile': fixture.tokenFile,
     }));
+    let shared: { jobId: string; findingId: string } | undefined;
+    if (process.argv.includes('--browser')) {
+      await writeFile(path.join(fixture.workspace, 'sample.py'), 'try:\n    work()\nexcept:\n    pass\n');
+      shared = JSON.parse(execFileSync(process.execPath, [path.resolve(__dirname, '../../../dashboard/test/create-review.mjs')], {
+        env: { ...process.env, CODETRACE_TEST_SERVICE_URL: fixture.address, CODETRACE_TEST_TOKEN_FILE: fixture.tokenFile }, encoding: 'utf8', timeout: 30000,
+      }));
+      await fixture.stop(); await fixture.start();
+      await writeFile(path.join(fixture.workspace, 'sample.py'), 'value = 2\n');
+    }
     const executable = process.env.CODETRACE_VSCODE_EXECUTABLE;
     let developmentPath = path.resolve(__dirname, '../..');
     if (process.env.CODETRACE_VSIX) {
@@ -33,12 +42,12 @@ async function main(): Promise<void> {
       extensionDevelopmentPath: developmentPath,
       extensionTestsPath: path.resolve(__dirname, 'hostSuite.js'),
       vscodeExecutablePath: executable,
-      extensionTestsEnv: { CODETRACE_TEST_SERVICE_URL: fixture.address, CODETRACE_TEST_TOKEN_FILE: fixture.tokenFile },
+      extensionTestsEnv: { CODETRACE_TEST_SERVICE_URL: fixture.address, CODETRACE_TEST_TOKEN_FILE: fixture.tokenFile, CODETRACE_SHARED_REVIEW_ID: shared?.jobId, CODETRACE_SHARED_FINDING_ID: shared?.findingId },
       launchArgs: [fixture.workspace, '--disable-extensions', '--disable-workspace-trust',
         '--user-data-dir', profile, '--extensions-dir', path.join(fixture.directory, 'extensions'), '--skip-welcome', '--skip-release-notes'],
     });
     assert.equal((await jsonRequest(fixture.address, '/api/v1/health')).status, 200, 'the backend stays running after the editor closes');
-    console.log('3B editor smoke passed: shared API parity, scopes, diff/hunks, untracked, stale refresh, reconnect, source/index unchanged; backend survives editor exit.');
+    console.log('4B editor smoke passed: shared API parity, scopes, diff/hunks, untracked, stale refresh, reconnect, source/index unchanged; reviews/findings/evidence verified; backend survives editor exit.');
   } finally { await fixture.dispose(); }
 }
 

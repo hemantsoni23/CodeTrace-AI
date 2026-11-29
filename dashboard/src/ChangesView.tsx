@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiClient, ApiError, errorText, type Changes, type Diff, type Repository, type RepositoryDetail, type Scope } from './api';
+import { ApiClient, ApiError, errorText, type Changes, type Diff, type Repository, type RepositoryDetail, type Scope, type ReviewCreate } from './api';
 import { DiffViewer } from './DiffViewer';
 
 const scopes: { value: Scope; title: string; description: string }[] = [
@@ -8,8 +8,9 @@ const scopes: { value: Scope; title: string; description: string }[] = [
   { value: 'untracked', title: 'Untracked', description: 'Read one untracked file only when you select it.' },
 ];
 
-export function ChangesView({ api, repository, onError, onRemove }: {
+export function ChangesView({ api, repository, onError, onRemove, onReview }: {
   api: ApiClient; repository: Repository; onError: (error: unknown) => void; onRemove: () => void;
+  onReview?: (payload: ReviewCreate) => void;
 }) {
   const [scope, setScope] = useState<Scope>('unstaged');
   const [revision, setRevision] = useState(0);
@@ -70,6 +71,9 @@ export function ChangesView({ api, repository, onError, onRemove }: {
       {scopes.map(item => <button key={item.value} aria-pressed={scope === item.value} onClick={() => changeScope(item.value)}>{item.title}</button>)}
     </div>
     <p className="scope-description">{description}</p>
+    {onReview && <button className="primary" disabled={loading || stale || !changes || (scope === 'untracked' && (!selectedFile || !!selectedFile.skip_reason || diffLoading))}
+      onClick={() => onReview({ repository_id: repository.id, scope, paths: scope === 'untracked' ? [selectedPath!] : [], snapshot_hash: scope === 'untracked' ? diff!.snapshot_hash : changes!.snapshot_hash })}>
+      Review {scope === 'untracked' ? 'selected untracked file' : `${scope} snapshot`}</button>}
     {error && <div className="notice error" role="alert">{error}</div>}
     {stale && <div className="notice warning" role="alert">Saved scope changed. Refresh changes before opening another diff.</div>}
     {loading && <p role="status" className="notice">Collecting saved changes…</p>}

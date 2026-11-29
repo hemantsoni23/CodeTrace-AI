@@ -49,10 +49,12 @@ Use **CodeTrace: Reconnect to Backend** after a service restart or settings chan
 
 The editor follows its selected workspace's repository ID and does not modify the dashboard's shared active selection. Both clients see the same fingerprint for unchanged scope inputs. Stale diffs require refresh; failures show actionable connection/permission/version/registration guidance in the view and CodeTrace output channel. The client has a 30-second request deadline and a 4 MiB response limit; redirects and environment proxy handling are not used.
 
-Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.2.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
+Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.3.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
 
 ## Deterministic review CLI
 
 After backend setup/start and explicit registration, use `codetrace-server reviews start REPOSITORY_ID --scope unstaged`, then `jobs wait JOB_ID`, `jobs show JOB_ID`, or `jobs list`. All commands use the same `--data-dir` discovery/token mechanism. `jobs cancel` is cooperative; `jobs retry` creates a linked fresh-input job for a failed/cancelled/interrupted parent. See the [4A walkthrough](stage-4a.md) for a synthetic PY001 demo and exit-code/restart checks.
 
-The worker is part of the explicitly started backend, with one review active across repositories. No separate queue, model, account, or repository test execution is needed. Dashboard/editor review controls follow in 4B; existing change inspection remains available. Registration removal now also deletes its stored jobs/findings, as disclosed by the dashboard confirmation.
+The worker is part of the explicitly started backend, with one review active across repositories. No separate queue, model, account, or repository test execution is needed. Dashboard/editor review controls are available through Reviews and Start Deterministic Review; see the [4B walkthrough](stage-4b.md) for the shared job/finding demo. Registration removal now also deletes its stored jobs/findings, as disclosed by the dashboard confirmation.
+
+For the complete browser-to-editor restart check, build the dashboard, install its Chromium dependency, and run `npm --prefix extension run test:vertical`. Both test clients and the backend use disposable local fixtures.

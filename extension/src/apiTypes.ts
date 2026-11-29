@@ -12,3 +12,9 @@ export type Change = Schemas['ChangedFile'];
 export type DiffFile = Schemas['DiffFile'];
 export type Hunk = Schemas['Hunk'];
 export type Scope = Snapshot['scope'];
+
+export type ReviewJob = Schemas['ReviewJob'];
+export type JobSummary = Schemas['JobSummary'];
+export type JobPage = Schemas['JobPage'];
+export type Finding = Schemas['Finding'];
+export type ReviewCreate = Schemas['ReviewCreate'];

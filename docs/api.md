@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **4A**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 20 API operations: the shared inspection/session foundation plus five review-job operations. Review controls are currently available through CLI/API; dashboard/editor review UI follows in 4B. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **4B**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 20 API operations: the shared inspection/session foundation plus five review-job operations. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -35,7 +35,7 @@ The exported schema includes the configured server URL, request/response models,
 
 ### CLI, extension, and API tools
 
-Use `Authorization: Bearer <local access token>`. The token is stored in `access.token` inside the selected private data directory. The CLI reads it automatically; the extension reads its configured private Token File and sends bearer-authenticated GET requests to the exact loopback Service URL. In an API tool, use a local secret variable and avoid exporting a collection with a real token.
+Use `Authorization: Bearer <local access token>`. The token is stored in `access.token` inside the selected private data directory. The CLI reads it automatically; the extension reads its configured private Token File and sends bearer-authenticated read and explicit review-action requests to the exact loopback Service URL. In an API tool, use a local secret variable and avoid exporting a collection with a real token.
 
 For the curl examples below, prepare a private header file in a second terminal. This keeps the credential out of command arguments, URLs, and shell history:
 
@@ -613,3 +613,14 @@ Success is **202** with a new job ID and `retry_of` set to the parent. Only fail
 One worker handles reviews across repositories. At restart, queued jobs resume with their captured fingerprint; formerly running jobs become `interrupted`, or `cancelled` if user cancellation was persisted. Graceful stop interrupts active work and preserves queued work. Completed findings survive restart with their IDs unchanged. No abandoned running job is silently retried.
 
 Caps: 100 queued/running jobs, 1,000 retained jobs, 100 findings/job, and 50,000 visited AST nodes per parsed side, in addition to repository/request/response limits. Parsing itself is not OS-resource-isolated. Review storage contains scope/paths/settings/hashes, stage/status/timestamps, safe errors, static finding metadata, and skips/limitations, not full source or diffs. Removing a registration cascades its jobs/findings and clears its active selection; files remain. Backups can retain old metadata until separately removed. Richer retention/deletion controls arrive later.
+
+
+## Shared review client flow (4B)
+
+Both interfaces use the same job/finding UUIDs. Submit `POST /reviews` with a fresh `Idempotency-Key` for each intentional run; repeat the same key/body only to recover an ambiguous attempt. Poll `GET /jobs/{id}` once per second while queued/running. List recent jobs with `GET /jobs?repository_id=UUID&limit=20`. Cancel or explicitly retry with the operations above. Closing/signing out of a client does not cancel backend work.
+
+The dashboard's `http://127.0.0.1:8765/#review=JOB_UUID` is a UI link, not an API route, and contains no credential. It restores the local session or asks for sign-in, resolves that run's repository, and opens its detail. VS Code's Open Review by ID requires the run to belong to its exact registered workspace. Service restart preserves completed results but requires a new browser session and editor reconnect.
+
+To open evidence, fetch the detailed completed job and choose one of its finding IDs. Request `GET /repositories/{repository_id}/diff` using that job's `scope` and `snapshot_hash`. For untracked jobs, repeat `path` for **every** stored selected path, not just the finding's path. Validate repository/scope/hash, membership, after-side location, line bounds, and added-line overlap before navigation. A 409 `SNAPSHOT_CHANGED` means evidence is stale: retain historical finding metadata and offer a new review. Full source/diffs are not stored, so original evidence cannot be recovered from changed files. Finish-time staleness is a historical check; opening evidence checks again.
+
+4B clients display the latest 20 jobs per repository plus open-by-ID. Rich filtered/paginated history, feedback, and per-run deletion controls remain 4C. See the [4B walkthrough](stage-4b.md).

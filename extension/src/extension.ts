@@ -6,6 +6,7 @@ import { ClientError, defaultTokenFile, serviceAddress } from './credentials';
 import { DiffFile, RepositoryDetail } from './apiTypes';
 import { editorLine, resolveWorkspacePath } from './navigation';
 import { ChangeItem, ChangesProvider, HunkItem } from './views';
+import { ReviewViews } from './reviewViews';
 
 let controller: ChangeController | undefined;
 interface EditorInspection extends Inspection { generation: number }
@@ -22,8 +23,18 @@ class ChangeController {
   private snapshots = new Map<string, string>();
   private output = vscode.window.createOutputChannel('CodeTrace');
   private view = vscode.window.createTreeView('codetrace.changes', { treeDataProvider: this.provider, showCollapseAll: true });
+  private reviews: ReviewViews;
 
   constructor(context: vscode.ExtensionContext) {
+    this.reviews = new ReviewViews(context, {
+      connection: async () => {
+        await this.ensureConnection(); this.checkTrust();
+        if (!this.client || !this.workspace) throw new Error('Reconnect to the backend first.');
+        return { client: this.client, root: this.workspace.uri.fsPath };
+      },
+      inspection: () => this.refresh(), snapshot: (file, content) => this.snapshotUri(file, content, 'review-evidence'),
+      report: error => this.report(error),
+    });
     this.view.message = 'Start the backend and register this trusted Git root, then refresh changes.';
     context.subscriptions.push(this.output, this.provider, this.view,
       vscode.workspace.registerTextDocumentContentProvider('codetrace', {
@@ -63,20 +74,24 @@ class ChangeController {
       context.subscriptions.push(vscode.commands.registerCommand(`codetrace.${name}`, async (...args: never[]) => {
         try { return await handler(...args); }
         catch (error) {
-          if (error instanceof ClientError && error.code === 'REQUEST_CANCELLED') throw error;
-          if (error instanceof ClientError && ['UNAUTHENTICATED', 'SERVICE_RESTARTED', 'REPOSITORY_NOT_FOUND',
-            'REPOSITORY_IDENTITY_CHANGED', 'WORKSPACE_CHANGED', 'SERVICE_UNAVAILABLE'].includes(error.code)) this.disconnect();
-          if (error instanceof ClientError && error.code === 'SNAPSHOT_CHANGED') {
-            this.provider.clear(); this.inspection = undefined; this.snapshots.clear();
-          }
-          const message = error instanceof Error ? error.message : 'The local request failed. Reconnect and retry.';
-          this.view.message = message;
-          this.output.appendLine(message);
-          void vscode.window.showErrorMessage(`CodeTrace: ${message}`);
+          this.report(error);
           throw error;
         }
       }));
     }
+  }
+
+  private report(error: unknown): void {
+    if (error instanceof ClientError && error.code === 'REQUEST_CANCELLED') return;
+    if (error instanceof ClientError && ['UNAUTHENTICATED', 'SERVICE_RESTARTED', 'REPOSITORY_NOT_FOUND',
+      'REPOSITORY_IDENTITY_CHANGED', 'WORKSPACE_CHANGED', 'SERVICE_UNAVAILABLE'].includes(error.code)) this.disconnect();
+    if (error instanceof ClientError && error.code === 'SNAPSHOT_CHANGED') {
+      this.provider.clear(); this.inspection = undefined; this.snapshots.clear();
+    }
+    const message = error instanceof Error ? error.message : 'The local request failed. Reconnect and retry.';
+    this.view.message = message;
+    this.output.appendLine(message);
+    void vscode.window.showErrorMessage(`CodeTrace: ${message}`);
   }
 
   private checkTrust(): void {
@@ -151,6 +166,8 @@ class ChangeController {
       && document.fileName.startsWith(this.workspace!.uri.fsPath + path.sep)).length;
     const notes = [...new Set([...result.staged.limitations, ...result.unstaged.limitations])];
     this.view.message = `Backend connected · saved snapshots${dirty ? ` · ${dirty} unsaved file(s) excluded` : ''}${notes.length ? ` · ${notes.join(' ')}` : ''}`;
+    await this.reviews.refresh();
+    this.assertCurrent(client, generation);
     return { ...result, generation };
   }
 
@@ -227,6 +244,7 @@ class ChangeController {
 
   disconnect(): void {
     this.generation++;
+    this.reviews.reset();
     this.client?.dispose(); this.client = undefined;
     this.connecting = undefined; this.refreshing = undefined;
     this.workspace = undefined; this.repository = undefined; this.inspection = undefined;

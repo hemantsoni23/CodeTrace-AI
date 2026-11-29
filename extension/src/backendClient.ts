@@ -1,7 +1,8 @@
 import { request as httpRequest, ClientRequest } from 'node:http';
 import { realpath } from 'node:fs/promises';
 import { ClientError, readToken, serviceAddress } from './credentials';
-import { Health, Status, RepositoryPage, RepositoryDetail, RepositoryRecord, Snapshot, DiffSnapshot, Scope } from './apiTypes';
+import { Health, Status, RepositoryPage, RepositoryDetail, RepositoryRecord, Snapshot, DiffSnapshot, Scope, ReviewJob, JobPage, ReviewCreate } from './apiTypes';
+import { validateJob, findingEvidence } from './reviews';
 
 const MAX_RESPONSE = 4 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,6 +18,12 @@ const errors: Record<string, string> = {
   GIT_TIMEOUT: 'Git inspection timed out. Check the repository and retry.',
   LIMIT_EXCEEDED: 'Inspection exceeded a collection limit. Check repository settings in the dashboard.',
   RESPONSE_TOO_LARGE: 'The snapshot exceeds the response limit. Reduce collection limits in the dashboard.',
+  JOB_NOT_FOUND: 'This review no longer exists. Refresh recent reviews.',
+  JOB_NOT_RETRYABLE: 'Only failed, cancelled or interrupted reviews can be retried.',
+  IDEMPOTENCY_CONFLICT: 'This submission key belongs to different inputs. Refresh reviews before submitting again.',
+  QUEUE_FULL: 'The review queue is full. Wait for pending reviews or cancel one.',
+  JOB_LIMIT: 'Review storage is full. Manage retained jobs through the service.',
+  SERVICE_STOPPING: 'The backend is stopping. Reconnect after it starts again.',
 };
 
 function invalid(): never { throw new ClientError('INVALID_API_RESPONSE', 'The service returned an invalid or incompatible response. Check the running CodeTrace version.'); }
@@ -63,13 +70,17 @@ export class BackendClient {
     this.address = serviceAddress(address);
   }
 
-  private async request<T>(endpoint: string, authenticated = true): Promise<T> {
+  private async request<T>(endpoint: string, authenticated = true, options?: { body?: unknown; key?: string; post: true }): Promise<T> {
     if (this.disposed) throw new ClientError('REQUEST_CANCELLED', 'The local connection was closed.');
     const token = authenticated ? await readToken(this.tokenFile) : undefined;
     if (this.disposed) throw new ClientError('REQUEST_CANCELLED', 'The local connection was closed.');
+    const body = options?.body === undefined ? undefined : JSON.stringify(options.body);
+    if (body && Buffer.byteLength(body) > 65536) throw new ClientError('REQUEST_TOO_LARGE', 'Review request exceeds 64 KiB. Reduce selected paths.');
     return new Promise<T>((resolve, reject) => {
       const request = httpRequest({ hostname: '127.0.0.1', port: this.address.port, path: `/api/v1${endpoint}`,
-        method: 'GET', agent: false, headers: token ? { Authorization: `Bearer ${token}` } : {},
+        method: options ? 'POST' : 'GET', agent: false, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}),
+          ...(options?.key ? { 'Idempotency-Key': options.key } : {}) },
       }, response => {
         const chunks: Buffer[] = [];
         let bytes = 0;
@@ -81,7 +92,7 @@ export class BackendClient {
         response.on('error', () => request.destroy(new ClientError('SERVICE_UNAVAILABLE', 'The service disconnected. Check its terminal and reconnect.')));
         response.on('end', () => {
           try {
-            if (response.statusCode !== 200) {
+            if (response.statusCode !== 200 && !(options && response.statusCode === 202)) {
               if (response.statusCode && response.statusCode >= 300 && response.statusCode < 400) {
                 throw new ClientError('REDIRECT_REJECTED', 'The local service redirected this request. Use its exact loopback address.');
               }
@@ -99,10 +110,12 @@ export class BackendClient {
         });
       });
       this.requests.add(request);
-      const timer = setTimeout(() => request.destroy(new ClientError('REQUEST_TIMEOUT', 'Local service request timed out. Check its terminal and retry.')), this.timeoutMs);
+      const timer = setTimeout(() => request.destroy(new ClientError('REQUEST_TIMEOUT', options
+        ? 'Action response timed out; the backend may have accepted it. Refresh Reviews before repeating a submission.'
+        : 'Local service request timed out. Check its terminal and retry.')), this.timeoutMs);
       request.on('error', error => reject(error instanceof ClientError ? error : new ClientError('SERVICE_UNAVAILABLE', 'Cannot reach CodeTrace. Start the backend explicitly and check Service URL, then reconnect.')));
       request.on('close', () => { clearTimeout(timer); this.requests.delete(request); });
-      request.end();
+      request.end(body);
     });
   }
 
@@ -141,9 +154,12 @@ export class BackendClient {
     return this.verify();
   }
 
-  private async verify(): Promise<RepositoryDetail> {
+  private async verify(reviews = false): Promise<RepositoryDetail> {
     if (!this.selected || !this.workspace || !this.root) throw new ClientError('NOT_CONNECTED', 'Reconnect to the backend first.');
-    await this.status();
+    const status = await this.status();
+    if (reviews && !['reviews', 'jobs'].every(item => status.capabilities.includes(item))) {
+      throw new ClientError('API_VERSION_UNSUPPORTED', 'Review controls require a backend with review/job support (0.5.0 or later).');
+    }
     let canonical: string;
     try { canonical = await realpath(this.workspace); }
     catch { throw new ClientError('WORKSPACE_UNAVAILABLE', 'The selected workspace is unavailable. Restore it and reconnect.'); }
@@ -172,6 +188,52 @@ export class BackendClient {
     snapshot(result, repository.id, scope, true);
     if (expectedHash && result.snapshot_hash !== expectedHash) invalid();
     return result;
+  }
+
+  async jobs(): Promise<JobPage> {
+    const repository = await this.verify(true);
+    const page = await this.request<JobPage>(`/jobs?repository_id=${repository.id}&limit=20`);
+    if (!Array.isArray(page.items) || page.items.length > 20 || !count(page.total)) invalid();
+    for (const item of page.items) validateJob(item, repository.id, false);
+    return page;
+  }
+
+  async job(id: string): Promise<ReviewJob> {
+    id = id.trim().toLowerCase();
+    if (!UUID.test(id)) throw new ClientError('INVALID_JOB_ID', 'Enter a valid review UUID.');
+    const repository = await this.verify(true);
+    const result = await this.request<ReviewJob>(`/jobs/${id}`);
+    validateJob(result, repository.id);
+    if (result.id !== id) invalid();
+    return result;
+  }
+
+  get repositoryId(): string | undefined { return this.selected?.id; }
+
+  async startReview(input: Omit<ReviewCreate, 'repository_id'>, key: string): Promise<ReviewJob> {
+    const repository = await this.verify(true);
+    const result = await this.request<ReviewJob>('/reviews', true, { post: true, body: { ...input, repository_id: repository.id }, key });
+    validateJob(result, repository.id);
+    return result;
+  }
+
+  async changeJob(id: string, action: 'cancel' | 'retry', key?: string): Promise<ReviewJob> {
+    id = (await this.job(id)).id;
+    const result = await this.request<ReviewJob>(`/jobs/${id}/${action}`, true, { post: true, key });
+    validateJob(result, this.selected!.id);
+    if (action === 'cancel' ? result.id !== id : result.retry_of !== id) invalid();
+    return result;
+  }
+
+  async evidence(jobId: string, findingId: string) {
+    const job = await this.job(jobId);
+    const finding = job.result?.findings?.find(item => item.id === findingId);
+    if (!finding) throw new ClientError('INVALID_FINDING', 'This finding does not belong to the selected completed review.');
+    const query = new URLSearchParams({ scope: job.scope, snapshot_hash: job.snapshot_hash });
+    for (const file of job.paths) query.append('path', file);
+    const diff = await this.request<DiffSnapshot>(`/repositories/${job.repository_id}/diff?${query}`);
+    snapshot(diff, job.repository_id, job.scope, true);
+    return { job, finding, file: findingEvidence(job, finding, diff) };
   }
 
   dispose(): void {
