@@ -15,6 +15,8 @@ function setup(selected: ReviewJob = job) {
   const api = new ApiClient();
   vi.spyOn(api, 'jobs').mockResolvedValue({ items: [selected], total: 1, offset: 0, limit: 20 });
   vi.spyOn(api, 'job').mockResolvedValue(selected);
+  vi.spyOn(api, 'feedback').mockResolvedValue({ job_id: selected.id, items: [] });
+  vi.spyOn(api, 'retention').mockResolvedValue({ max_age_days: null, max_terminal_jobs: null });
   vi.spyOn(api, 'reviewEvidence').mockResolvedValue(diff);
   const props = { api, repository, draft: null, jobId: selected.id, onOpenJob: vi.fn(), onError: vi.fn() };
   return { api, props };
@@ -102,4 +104,31 @@ describe('review workflow', () => {
 it('rejects mismatched scope/hash, unvalidated/out-of-range/non-added evidence and traversal', () => {
   for (const candidate of [{ ...diff, scope: 'staged' as const }, { ...diff, snapshot_hash: 'b'.repeat(64) }, { ...diff, repository_id: 'other' }]) expect(() => evidenceFile(job, finding, candidate)).toThrow(/does not match/);
   for (const candidate of [{ ...finding, line_end: 99 }, { ...finding, path: '../sample.py' }, { ...finding, line_start: 5, line_end: 5 }]) expect(() => evidenceFile(job, candidate, diff)).toThrow();
+});
+
+
+it('loads and persists explicit feedback without changing review content', async () => {
+  const { api, props } = setup();
+  vi.spyOn(api, 'setFeedback').mockResolvedValue({ finding_id: finding.id, rating: 'useful', updated_at: '2026-11-29T00:00:00Z' });
+  render(<ReviewWorkspace {...props} />);
+  const select = await screen.findByLabelText('Feedback for sample.py:3');
+  await waitFor(() => expect((select as HTMLSelectElement).disabled).toBe(false));
+  fireEvent.change(select, { target: { value: 'useful' } });
+  await screen.findByText(/Feedback is a usefulness signal/);
+  expect(api.setFeedback).toHaveBeenCalledWith(job.id, finding.id, 'useful', expect.any(AbortSignal));
+  expect(screen.getByText(finding.title)).toBeTruthy();
+});
+
+it('requests explicit history filters and next/previous pages', async () => {
+  const { api, props } = setup();
+  vi.mocked(api.jobs).mockResolvedValue({ items: [job], total: 21, offset: 0, limit: 20 });
+  render(<ReviewWorkspace {...props} />);
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Apply history filters' }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.change(screen.getByLabelText('History status'), { target: { value: 'completed' } });
+  fireEvent.change(screen.getByLabelText('History scope'), { target: { value: 'unstaged' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Apply history filters' }));
+  await waitFor(() => expect(api.jobs).toHaveBeenCalledWith(id, expect.any(AbortSignal), expect.objectContaining({ status: 'completed', scope: 'unstaged', offset: 0 })));
+  await waitFor(() => expect((screen.getByRole('button', { name: 'Next reviews' }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Next reviews' }));
+  await waitFor(() => expect(api.jobs).toHaveBeenCalledWith(id, expect.any(AbortSignal), expect.objectContaining({ offset: 20 })));
 });

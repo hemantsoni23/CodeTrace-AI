@@ -71,10 +71,15 @@ export async function run(): Promise<void> {
   }
   assert.equal(review?.status, 'completed');
   const finding = review!.result!.findings![0]; assert.ok(finding);
-  if (process.env.CODETRACE_SHARED_FINDING_ID) assert.equal(finding.id, process.env.CODETRACE_SHARED_FINDING_ID);
+  if (process.env.CODETRACE_SHARED_FINDING_ID) {
+    assert.equal(finding.id, process.env.CODETRACE_SHARED_FINDING_ID);
+    assert.ok(vscode.window.activeTextEditor?.document.getText().includes(`${finding.id}: not_useful`));
+  }
   const browserReview = await jsonRequest(address, `/api/v1/jobs/${reviewId}`, 'GET', headers);
   assert.deepEqual(browserReview.body, review);
   assert.ok(vscode.window.activeTextEditor?.document.getText().includes(finding.id));
+  await vscode.commands.executeCommand('codetrace.rateFinding', finding.id, 'useful');
+  assert.equal((await jsonRequest(address, `/api/v1/jobs/${reviewId}/feedback`, 'GET', headers)).body.items[0].rating, 'useful');
   await vscode.commands.executeCommand('codetrace.openFinding', finding.id);
   assert.equal(vscode.window.activeTextEditor?.document.getText(), reviewSource);
   assert.equal(vscode.window.activeTextEditor?.selection.start.line, 2);

@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, errorText, type DiffFile, type Finding, type JobSummary, type Repository, type ReviewCreate, type ReviewJob, type Scope } from './api';
+import { FindingCards } from './FindingCards';
+import { HistoryData } from './HistoryData';
 import { DiffViewer } from './DiffViewer';
 import { evidenceFile, pending, retryable } from './reviews';
 
-export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onError }: {
+export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onError, onDeleted }: {
   api: ApiClient; repository: Repository; draft: ReviewCreate | null; jobId: string | null;
-  onOpenJob: (id: string) => void; onError: (error: unknown) => void;
+  onDeleted?: () => void; onOpenJob: (id: string) => void; onError: (error: unknown) => void;
 }) {
   const initial = draft?.repository_id === repository.id ? draft : null;
   const [scope, setScope] = useState<Scope>(initial?.scope ?? 'unstaged');
   const [paths, setPaths] = useState<string[]>(initial?.paths ?? []);
   const [expectedHash, setExpectedHash] = useState<string | null>(initial?.snapshot_hash ?? null);
   const [candidates, setCandidates] = useState<string[]>([]);
+  const [filters, setFilters] = useState({ status: '', scope: '', created_from: '', created_before: '' });
+  const [offset, setOffset] = useState(0);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [job, setJob] = useState<ReviewJob | null>(null);
@@ -35,14 +39,14 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
 
   useEffect(() => {
     const controller = new AbortController();
-    setListLoading(true); setListError('');
-    void api.jobs(repository.id, controller.signal).then(page => {
-      if (!controller.signal.aborted) { setJobs(page.items); setTotal(page.total); }
+    setListLoading(true); setListError(''); setJobs([]); setTotal(0);
+    void api.jobs(repository.id, controller.signal, { ...filters, offset }).then(page => {
+      if (!controller.signal.aborted) { setJobs(page.items); setTotal(page.total); if (offset > 0 && offset >= page.total) setOffset(0); }
     }).catch(error => {
       if (!controller.signal.aborted) { setListError(errorText(error)); onError(error); }
     }).finally(() => { if (!controller.signal.aborted) setListLoading(false); });
     return () => controller.abort();
-  }, [api, repository.id, refresh, onError]);
+  }, [api, repository.id, refresh, onError, filters, offset]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,7 +74,7 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
         else setRefresh(value => value + 1);
       } catch (error) {
         if (!controller.signal.aborted) {
-          setJobError(errorText(error)); setJobLoading(false); setEvidence(null); onError(error);
+          setJobError(errorText(error)); setJobLoading(false); setJob(null); setEvidence(null); onError(error);
         }
       }
     }
@@ -145,15 +149,28 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
     {actionError && <p role="alert" className="notice error">{actionError} If a submission response was lost, refresh recent reviews before starting another.</p>}
     <div className="reviews-grid">
       <aside className="panel recent-reviews" aria-label="Recent reviews">
-        <div className="section-heading"><h2>Recent reviews</h2><button disabled={listLoading} onClick={() => setRefresh(value => value + 1)}>Refresh reviews</button></div>
+        <div className="section-heading"><h2>Review history</h2><button disabled={listLoading} onClick={() => setRefresh(value => value + 1)}>Refresh reviews</button></div>
+        <form className="history-filters" onSubmit={event => {
+          event.preventDefault(); const data = new FormData(event.currentTarget);
+          setOffset(0); setFilters({ status: String(data.get('status')), scope: String(data.get('scope')),
+            created_from: data.get('from') ? new Date(String(data.get('from'))).toISOString() : '',
+            created_before: data.get('before') ? new Date(String(data.get('before'))).toISOString() : '' });
+        }}>
+          <label>History status<select name="status"><option value="">All statuses</option>{['queued','running','completed','failed','cancelled','interrupted'].map(value => <option key={value}>{value}</option>)}</select></label>
+          <label>History scope<select name="scope"><option value="">All scopes</option>{['staged','unstaged','untracked'].map(value => <option key={value}>{value}</option>)}</select></label>
+          <label>Created from<input type="datetime-local" name="from" /></label><label>Created before<input type="datetime-local" name="before" /></label>
+          <button disabled={listLoading}>Apply history filters</button>
+        </form>
         {listLoading && <p role="status">Loading reviews…</p>}
         {listError && <p className="notice error" role="alert">{listError}</p>}
         <nav aria-label="Review jobs">{jobs.map(item => <button key={item.id} className={`review-job ${jobId === item.id ? 'selected' : ''}`} onClick={() => onOpenJob(item.id)}>
           <span className={`job-status ${item.status}`}>{item.status}</span><strong>{item.scope}</strong><small>{item.id}</small>
           <small>{item.stage ?? new Date(item.created_at).toLocaleString()}</small>
         </button>)}</nav>
-        {!listLoading && !jobs.length && !listError && <p className="empty">No reviews yet. Start a saved-change review above.</p>}
-        {total > jobs.length && <p className="footnote">Showing latest {jobs.length} of {total}. Open an older review by its ID.</p>}
+        {!listLoading && !jobs.length && !listError && <p className="empty">{Object.values(filters).some(Boolean) ? 'No reviews match these filters.' : 'No reviews yet. Start a saved-change review above.'}</p>}
+        <p className="footnote">{total} matching review(s) · page {Math.floor(offset / 20) + 1}. Newest first; refresh after other clients change history.</p>
+        <div className="actions"><button disabled={listLoading || offset === 0} onClick={() => setOffset(value => Math.max(0, value - 20))}>Previous reviews</button>
+          <button disabled={listLoading || offset + 20 >= total} onClick={() => setOffset(value => value + 20)}>Next reviews</button></div>
         <form onSubmit={event => { event.preventDefault(); const data = new FormData(event.currentTarget); onOpenJob(String(data.get('jobId')).trim()); }}>
           <label>Open review by ID<input name="jobId" required pattern="[0-9a-fA-F-]{36}" placeholder="Review UUID" /></label><button>Open review</button>
         </form>
@@ -168,7 +185,7 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
           <p className="footnote">Created {new Date(job.created_at).toLocaleString()}{job.started_at && job.finished_at
             ? ` · Duration ${Math.max(0, (Date.parse(job.finished_at) - Date.parse(job.started_at)) / 1000).toFixed(2)} s` : ''}</p>
           <p role="status">{pending(job) ? `${job.stage ?? 'Waiting for worker'}${job.cancel_requested ? ' · cancellation requested' : ''}` : `Finished ${new Date(job.finished_at ?? job.created_at).toLocaleString()}`}</p>
-          <div className="actions">{pending(job) && <button disabled={busy || job.cancel_requested} onClick={() => void mutate('cancel')}>Cancel review</button>}
+          <div className="actions"><button disabled={busy || jobLoading} onClick={() => setJobRefresh(value => value + 1)}>Refresh selected review</button>{pending(job) && <button disabled={busy || job.cancel_requested} onClick={() => void mutate('cancel')}>Cancel review</button>}
             {retryable(job) && <button disabled={busy} onClick={() => void mutate('retry')}>Retry with current saved inputs</button>}
             <a href={`#review=${job.id}`}>Link to this review</a></div>
           {job.retry_of && <p className="footnote">Retry of <a href={`#review=${job.retry_of}`}>{job.retry_of}</a>. This run captured fresh saved inputs.</p>}
@@ -178,18 +195,16 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
             <p className="muted">{job.result.files_analyzed} / {job.result.files_considered} files checked · {job.result.checks_run} checks · {(job.result.findings ?? []).length} warnings</p>
             <p className="snapshot-meta" title={job.snapshot_hash}>Snapshot {job.snapshot_hash.slice(0, 12)} · Provider: {job.result.provider}</p>
             <p className={`notice ${job.result.stale_at_completion ? 'warning' : ''}`}>{job.result.stale_at_completion === true ? 'Inputs had changed by completion.' : job.result.stale_at_completion === false ? 'Inputs matched at completion; opening evidence checks again.' : 'Finish-time freshness is unknown; opening evidence checks current inputs.'}</p>
-            <div className="findings" aria-label="Review findings">{(job.result.findings ?? []).map(finding => <article className="finding" key={finding.id} data-finding-id={finding.id}>
-              <p className="eyebrow">{finding.rule_id} · {finding.category} · {finding.severity} · source {finding.source_attribution}</p>
-              <h3>{finding.title}</h3><p>{finding.description}</p><p>{finding.evidence}</p><p><strong>Suggested action:</strong> {finding.suggested_action}</p>
-              <button disabled={evidenceLoading || !!jobError} onClick={() => void openEvidence(finding)}>Open evidence · {finding.path}:{finding.line_start}–{finding.line_end}</button>
-              <p className="footnote">Finding ID {finding.id} · after-side · {finding.location_status}</p>
-            </article>)}</div>
+            <FindingCards key={`${job.id}-${jobRefresh}`} api={api} job={job} onEvidence={finding => void openEvidence(finding)} disabled={evidenceLoading || !!jobError} onError={onError} />
             {!!job.result.skipped.length && <details><summary>Skipped files ({job.result.skipped.length})</summary><ul>{job.result.skipped.map((item, index) => <li key={index}><code>{item.path}</code>: {item.reason}</li>)}</ul></details>}
             <details><summary>Review limitations</summary><ul>{job.result.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
           </>}
         </>}
       </section>
     </div>
+    <HistoryData api={api} repositoryId={repository.id} jobId={job?.id ?? null} pending={!job || pending(job)} onError={onError} onChanged={() => {
+      evidenceRequest.current?.abort(); setEvidence(null); setJob(null); setRefresh(value => value + 1); onDeleted?.();
+    }} />
     {evidenceLoading && <p role="status" className="notice">Checking reviewed evidence against saved inputs…</p>}
     {evidenceError && <p role="alert" className="notice warning">{evidenceError}</p>}
     {evidence && <section className="panel review-evidence" aria-label="Validated finding evidence"><h2>{evidence.finding.path}:{evidence.finding.line_start}–{evidence.finding.line_end}</h2>

@@ -14,6 +14,9 @@ export type JobSummary = Schemas['JobSummary'];
 export type Finding = Schemas['Finding'];
 export type ReviewCreate = Schemas['ReviewCreate'];
 export type JobPage = Schemas['JobPage'];
+export type FindingFeedback = Schemas['FindingFeedback'];
+export type RetentionSettings = Schemas['RetentionSettings'];
+export type HistoryFilters = { status?: string; scope?: string; created_from?: string; created_before?: string; offset?: number };
 type Session = Schemas['SessionResult'];
 
 export class ApiError extends Error {
@@ -107,9 +110,20 @@ export class ApiClient {
     return this.request<Diff>(`/repositories/${encodeURIComponent(id)}/diff?${query}`, { signal });
   }
 
-  jobs(repositoryId: string, signal?: AbortSignal) {
-    return this.request<JobPage>(`/jobs?repository_id=${encodeURIComponent(repositoryId)}&limit=20`, { signal });
+  jobs(repositoryId: string, signal?: AbortSignal, filters: HistoryFilters = {}) {
+    const query = new URLSearchParams({ repository_id: repositoryId, limit: '20' });
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') query.set(key, String(value));
+    return this.request<JobPage>(`/jobs?${query}`, { signal });
   }
+  feedback(id: string, signal?: AbortSignal) { return this.request<Schemas['JobFeedback']>(`/jobs/${encodeURIComponent(id)}/feedback`, { signal }); }
+  setFeedback(job: string, finding: string, rating: FindingFeedback['rating'], signal?: AbortSignal) {
+    return this.request<FindingFeedback>(`/jobs/${encodeURIComponent(job)}/findings/${encodeURIComponent(finding)}/feedback`, { method: 'PUT', body: JSON.stringify({ rating }), signal });
+  }
+  deleteJob(id: string, signal?: AbortSignal) { return this.request<Schemas['HistoryDeletion']>(`/jobs/${encodeURIComponent(id)}`, { method: 'DELETE', signal }); }
+  clearHistory(repository: string | null, signal?: AbortSignal) { return this.request<Schemas['HistoryDeletion']>(`/jobs${repository ? `?repository_id=${encodeURIComponent(repository)}` : ''}`, { method: 'DELETE', signal }); }
+  retention(signal?: AbortSignal) { return this.request<RetentionSettings>('/history/retention', { signal }); }
+  saveRetention(value: RetentionSettings, signal?: AbortSignal) { return this.request<RetentionSettings>('/history/retention', { method: 'PUT', body: JSON.stringify(value), signal }); }
+  prune(signal?: AbortSignal) { return this.request<Schemas['HistoryDeletion']>('/history/prune', { method: 'POST', signal }); }
   job(id: string, signal?: AbortSignal) {
     return this.request<ReviewJob>(`/jobs/${encodeURIComponent(id)}`, { signal });
   }

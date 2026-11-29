@@ -1,12 +1,16 @@
 import asyncio
 import logging
 import threading
-from typing import Annotated
+import time
+from datetime import timezone
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Response
+from pydantic import AwareDatetime
 
 from .errors import ServiceError
+from .history import HistoryStore
 from .jobs_store import RETRYABLE, JobStore, fingerprint
 from .repositories import MAX_RESPONSE_BYTES, RepositoryService
 from .review_rules import ReviewCancelled, analyze, checkpoint, validate_result
@@ -14,6 +18,7 @@ from .schemas import JobPage, JobStatus, ReviewCreate, ReviewJob
 from .storage import now
 
 log = logging.getLogger(__name__)
+MAINTENANCE_INTERVAL = 60
 SAFE_JOB_ERRORS = {
     "SNAPSHOT_CHANGED": "Saved inputs changed after submission. Retry to capture a new snapshot.",
     "REPOSITORY_NOT_FOUND": "The repository registration is unavailable.",
@@ -40,6 +45,7 @@ class ReviewWorker:
 
     async def start(self, *, enabled: bool = True) -> None:
         await asyncio.to_thread(self.store.recover)
+        await asyncio.to_thread(HistoryStore(self.store.database).prune)
         if enabled:
             self.task = asyncio.create_task(self.run(), name="codetrace-review-worker")
 
@@ -51,9 +57,13 @@ class ReviewWorker:
             await asyncio.shield(self.task)
 
     async def run(self) -> None:
+        next_prune = time.monotonic() + MAINTENANCE_INTERVAL
         while not self.stopping:
             self.wakeup.clear()
             try:
+                if time.monotonic() >= next_prune:
+                    await asyncio.to_thread(HistoryStore(self.store.database).prune)
+                    next_prune = time.monotonic() + MAINTENANCE_INTERVAL
                 if await self.process_one():
                     continue
             except Exception as error:
@@ -225,9 +235,21 @@ def review_router(service: ReviewService, authenticate, authenticate_write) -> A
         offset: int = Query(0, ge=0, le=100000),
         repository_id: UUID | None = None,
         status: JobStatus | None = None,
+        scope: Literal["staged", "unstaged", "untracked"] | None = None,
+        created_from: AwareDatetime | None = None,
+        created_before: AwareDatetime | None = None,
     ):
+        if created_from and created_before and created_from >= created_before:
+            raise ServiceError("VALIDATION_ERROR", "created_from must precede created_before.", 422)
         page = await asyncio.to_thread(
-            service.store.list, limit, offset, str(repository_id) if repository_id else None, status
+            service.store.list,
+            limit,
+            offset,
+            str(repository_id) if repository_id else None,
+            status,
+            scope,
+            created_from.astimezone(timezone.utc).isoformat() if created_from else None,
+            created_before.astimezone(timezone.utc).isoformat() if created_before else None,
         )
         return encoded_response(page, JobPage)
 

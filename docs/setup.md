@@ -18,7 +18,7 @@ The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkt
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.5.0 uses schema 2. An existing schema-1 registry gets a private pre-migration backup before jobs/findings are added; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.6.0 uses schema 3. An existing schema-1/2 database gets a private pre-migration backup before jobs/findings or feedback/retention are added; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -49,7 +49,7 @@ Use **CodeTrace: Reconnect to Backend** after a service restart or settings chan
 
 The editor follows its selected workspace's repository ID and does not modify the dashboard's shared active selection. Both clients see the same fingerprint for unchanged scope inputs. Stale diffs require refresh; failures show actionable connection/permission/version/registration guidance in the view and CodeTrace output channel. The client has a 30-second request deadline and a 4 MiB response limit; redirects and environment proxy handling are not used.
 
-Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.3.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
+Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.4.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
 
 ## Deterministic review CLI
 
@@ -58,3 +58,7 @@ After backend setup/start and explicit registration, use `codetrace-server revie
 The worker is part of the explicitly started backend, with one review active across repositories. No separate queue, model, account, or repository test execution is needed. Dashboard/editor review controls are available through Reviews and Start Deterministic Review; see the [4B walkthrough](stage-4b.md) for the shared job/finding demo. Registration removal now also deletes its stored jobs/findings, as disclosed by the dashboard confirmation.
 
 For the complete browser-to-editor restart check, build the dashboard, install its Chromium dependency, and run `npm --prefix extension run test:vertical`. Both test clients and the backend use disposable local fixtures.
+
+## History and local data
+
+Backend 0.6.0, dashboard 0.3.0 and extension 0.4.0 add filtered/paginated history, explicit usefulness ratings, confirmed finished-run deletion, and global opt-in retention. Start with the [4C walkthrough](stage-4c.md). Upgrading preserves prior results and starts with automatic pruning disabled. Enabling age/count limits authorises deletion of finished jobs/findings/feedback across all repositories; queued/running jobs are protected. Independent backups are retained separately.

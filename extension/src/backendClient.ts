@@ -2,6 +2,7 @@ import { request as httpRequest, ClientRequest } from 'node:http';
 import { realpath } from 'node:fs/promises';
 import { ClientError, readToken, serviceAddress } from './credentials';
 import { Health, Status, RepositoryPage, RepositoryDetail, RepositoryRecord, Snapshot, DiffSnapshot, Scope, ReviewJob, JobPage, ReviewCreate } from './apiTypes';
+import { FindingFeedback, JobFeedback, RetentionSettings, HistoryDeletion, HistoryFilters } from './apiTypes';
 import { validateJob, findingEvidence } from './reviews';
 
 const MAX_RESPONSE = 4 * 1024 * 1024;
@@ -18,6 +19,9 @@ const errors: Record<string, string> = {
   GIT_TIMEOUT: 'Git inspection timed out. Check the repository and retry.',
   LIMIT_EXCEEDED: 'Inspection exceeded a collection limit. Check repository settings in the dashboard.',
   RESPONSE_TOO_LARGE: 'The snapshot exceeds the response limit. Reduce collection limits in the dashboard.',
+  VALIDATION_ERROR: 'History filters or submitted fields are invalid. Check the scope, timezone-aware dates and retention bounds.',
+  JOB_ACTIVE: 'Cancel this review and wait for it to finish before deletion.',
+  FINDING_NOT_FOUND: 'This finding is no longer present in the selected review.',
   JOB_NOT_FOUND: 'This review no longer exists. Refresh recent reviews.',
   JOB_NOT_RETRYABLE: 'Only failed, cancelled or interrupted reviews can be retried.',
   IDEMPOTENCY_CONFLICT: 'This submission key belongs to different inputs. Refresh reviews before submitting again.',
@@ -62,6 +66,7 @@ export class BackendClient {
   private requests = new Set<ClientRequest>();
   private disposed = false;
   private instance?: string;
+  private historyCapabilities?: string[];
   private root?: string;
   private workspace?: string;
   private selected?: RepositoryRecord;
@@ -70,7 +75,7 @@ export class BackendClient {
     this.address = serviceAddress(address);
   }
 
-  private async request<T>(endpoint: string, authenticated = true, options?: { body?: unknown; key?: string; post: true }): Promise<T> {
+  private async request<T>(endpoint: string, authenticated = true, options?: { body?: unknown; key?: string; post?: true; method?: 'PUT' | 'DELETE' }): Promise<T> {
     if (this.disposed) throw new ClientError('REQUEST_CANCELLED', 'The local connection was closed.');
     const token = authenticated ? await readToken(this.tokenFile) : undefined;
     if (this.disposed) throw new ClientError('REQUEST_CANCELLED', 'The local connection was closed.');
@@ -78,7 +83,7 @@ export class BackendClient {
     if (body && Buffer.byteLength(body) > 65536) throw new ClientError('REQUEST_TOO_LARGE', 'Review request exceeds 64 KiB. Reduce selected paths.');
     return new Promise<T>((resolve, reject) => {
       const request = httpRequest({ hostname: '127.0.0.1', port: this.address.port, path: `/api/v1${endpoint}`,
-        method: options ? 'POST' : 'GET', agent: false, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        method: options?.method ?? (options ? 'POST' : 'GET'), agent: false, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}),
           ...(options?.key ? { 'Idempotency-Key': options.key } : {}) },
       }, response => {
@@ -128,6 +133,7 @@ export class BackendClient {
     if (this.instance && this.instance !== status.instance_id) {
       throw new ClientError('SERVICE_RESTARTED', 'The backend restarted. Run CodeTrace: Reconnect to Backend before inspecting new snapshots.');
     }
+    this.historyCapabilities = status.capabilities;
     return status;
   }
 
@@ -190,9 +196,12 @@ export class BackendClient {
     return result;
   }
 
-  async jobs(): Promise<JobPage> {
-    const repository = await this.verify(true);
-    const page = await this.request<JobPage>(`/jobs?repository_id=${repository.id}&limit=20`);
+  async jobs(filters: HistoryFilters = {}): Promise<JobPage> {
+    await this.verifyHistory();
+    const repository = this.selected!;
+    const query = new URLSearchParams({ repository_id: repository.id, limit: '20' });
+    for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') query.set(key, String(value));
+    const page = await this.request<JobPage>(`/jobs?${query}`);
     if (!Array.isArray(page.items) || page.items.length > 20 || !count(page.total)) invalid();
     for (const item of page.items) validateJob(item, repository.id, false);
     return page;
@@ -234,6 +243,52 @@ export class BackendClient {
     const diff = await this.request<DiffSnapshot>(`/repositories/${job.repository_id}/diff?${query}`);
     snapshot(diff, job.repository_id, job.scope, true);
     return { job, finding, file: findingEvidence(job, finding, diff) };
+  }
+
+  private async verifyHistory() {
+    await this.verify(true);
+    if (!['history', 'feedback', 'retention'].every(item => (this.historyCapabilities ?? []).includes(item))) {
+      throw new ClientError('API_VERSION_UNSUPPORTED', 'History management requires CodeTrace backend 0.6.0 or later.');
+    }
+  }
+
+  async feedback(job: ReviewJob): Promise<JobFeedback> {
+    await this.verifyHistory();
+    validateJob(job, this.selected!.id);
+    const result = await this.request<JobFeedback>(`/jobs/${job.id}/feedback`);
+    if (result.job_id !== job.id || !Array.isArray(result.items) || result.items.length > 100) invalid();
+    for (const item of result.items) {
+      if (!job.result?.findings?.some(finding => finding.id === item.finding_id) || !['useful','not_useful','unresolved'].includes(item.rating) || typeof item.updated_at !== 'string') invalid();
+    }
+    return result;
+  }
+
+  async setFeedback(jobId: string, findingId: string, rating: FindingFeedback['rating']): Promise<FindingFeedback> {
+    const job = await this.job(jobId); await this.verifyHistory();
+    if (!UUID.test(findingId) || !job.result?.findings?.some(item => item.id === findingId)) throw new ClientError('INVALID_FINDING', 'Select a finding from this completed review.');
+    const result = await this.request<FindingFeedback>(`/jobs/${job.id}/findings/${findingId}/feedback`, true, { method: 'PUT', body: { rating } });
+    if (result.finding_id !== findingId || result.rating !== rating || typeof result.updated_at !== 'string') invalid();
+    return result;
+  }
+
+  private deletion(value: HistoryDeletion): HistoryDeletion {
+    if (!count(value.deleted_jobs) || !count(value.pending_jobs)) invalid();
+    return value;
+  }
+  async deleteJob(id: string): Promise<HistoryDeletion> {
+    const job = await this.job(id); await this.verifyHistory();
+    return this.deletion(await this.request<HistoryDeletion>(`/jobs/${job.id}`, true, { method: 'DELETE' }));
+  }
+  async clearHistory(all = false): Promise<HistoryDeletion> {
+    await this.verifyHistory();
+    return this.deletion(await this.request<HistoryDeletion>(`/jobs${all ? '' : `?repository_id=${this.selected!.id}`}`, true, { method: 'DELETE' }));
+  }
+  async retention(value?: RetentionSettings): Promise<RetentionSettings> {
+    await this.verifyHistory();
+    const result = await this.request<RetentionSettings>('/history/retention', true, value ? { method: 'PUT', body: value } : undefined);
+    if (!(result.max_age_days === null || count(result.max_age_days) && result.max_age_days >= 1 && result.max_age_days <= 3650)
+        || !(result.max_terminal_jobs === null || count(result.max_terminal_jobs) && result.max_terminal_jobs >= 1 && result.max_terminal_jobs <= 1000)) invalid();
+    return result;
   }
 
   dispose(): void {

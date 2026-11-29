@@ -26,7 +26,7 @@ async function fixture(t: TestContext) {
   }, branch: 'main', head: null, is_active: true, created_at: '', updated_at: '' };
   const snapshot = (scope: string) => ({ repository_id: id, scope, snapshot_hash: hash,
     base_ref: null, captured_at: '', limits: repository.limits, limitations: [], untracked: ['space & name.py'], files: [] });
-  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs'] };
+  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs', 'history', 'feedback', 'retention'] };
   const received: { method?: string; url?: string; authorization?: string }[] = [];
   let handler: ((request: IncomingMessage, response: ServerResponse) => boolean) | undefined;
   const server = createServer((request, response) => {
@@ -238,4 +238,30 @@ test('cancel/retry validate the parent and send explicit POST actions with retry
   assert.equal((await f.client.changeJob(reviewJob.id, 'retry', 'retry-key')).retry_of, reviewJob.id);
   assert.deepEqual(actions, [{ path: `/api/v1/jobs/${reviewJob.id}/cancel`, key: undefined }, { path: `/api/v1/jobs/${reviewJob.id}/retry`, key: 'retry-key' }]);
   await assert.rejects(f.client.job('../jobs'), /valid review UUID/);
+});
+
+
+test('history filters are encoded and feedback/deletion use bounded explicit methods', async t => {
+  const f = await fixture(t); await f.client.connect(f.root);
+  const writes: string[] = [];
+  f.handle((request, response) => {
+    if (!request.url?.startsWith('/api/v1/jobs')) return false;
+    response.setHeader('Content-Type', 'application/json');
+    if (request.method !== 'GET') writes.push(request.method!);
+    if (request.url.startsWith('/api/v1/jobs?') && request.method === 'GET') response.end(JSON.stringify({ items: [reviewJob], total: 1 }));
+    else if (request.method === 'DELETE') response.end(JSON.stringify({ deleted_jobs: 1, pending_jobs: 0 }));
+    else if (request.url.endsWith('/feedback')) {
+      if (request.method === 'PUT') response.end(JSON.stringify({ finding_id: reviewJob.result!.findings![0].id, rating: 'useful', updated_at: '2026-11-29T00:00:00Z' }));
+      else response.end(JSON.stringify({ job_id: reviewJob.id, items: [] }));
+    } else response.end(JSON.stringify(reviewJob));
+    return true;
+  });
+  await f.client.jobs({ scope: 'untracked', status: 'completed', offset: 20, created_from: '2026-01-01T00:00:00+05:30' });
+  const query = new URL(f.received.find(item => item.url?.startsWith('/api/v1/jobs?'))!.url!, f.address).searchParams;
+  assert.equal(query.get('created_from'), '2026-01-01T00:00:00+05:30'); assert.equal(query.get('offset'), '20');
+  await f.client.setFeedback(reviewJob.id, reviewJob.result!.findings![0].id, 'useful');
+  await assert.rejects(f.client.setFeedback(reviewJob.id, id, 'useful'), /Select a finding/);
+  await f.client.deleteJob(reviewJob.id); await f.client.clearHistory();
+  assert.deepEqual(writes, ['PUT', 'DELETE', 'DELETE']);
+  assert.ok(f.received.some(item => item.url === `/api/v1/jobs?repository_id=${id}` && item.method === 'DELETE'));
 });

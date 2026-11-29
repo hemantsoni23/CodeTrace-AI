@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
+from codetrace_backend.cli import parser
 from codetrace_backend.errors import ServiceError
 from codetrace_backend.review_cli import execute, wait_timeout
 
@@ -25,3 +26,26 @@ class ReviewCliTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 wait_timeout(value)
         self.assertEqual(wait_timeout("0.5"), 0.5)
+
+    def test_history_mutations_require_confirmation_and_send_exact_requests(self):
+        client = Mock()
+        for command in [
+            ["history", "clear"],
+            ["history", "prune"],
+            ["history", "configure"],
+            ["jobs", "delete", str(uuid4())],
+        ]:
+            with self.assertRaises(ServiceError) as caught:
+                execute(client, parser().parse_args(command))
+            self.assertEqual(caught.exception.code, "CONFIRMATION_REQUIRED")
+        client.request.assert_not_called()
+        execute(
+            client, parser().parse_args(["history", "configure", "--max-age-days", "30", "--yes"])
+        )
+        client.request.assert_called_with(
+            "PUT",
+            "/api/v1/history/retention",
+            payload={"max_age_days": 30, "max_terminal_jobs": None},
+        )
+        execute(client, parser().parse_args(["history", "clear", "--yes"]))
+        client.request.assert_called_with("DELETE", "/api/v1/jobs")

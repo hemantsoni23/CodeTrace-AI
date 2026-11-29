@@ -42,6 +42,9 @@ test('actual backend shares cookie/editor identities and fingerprints across rec
     const findingId = job.result!.findings![0].id;
     assert.equal((await client.evidence(job.id, findingId)).file.after, source);
     assert.ok((await client.jobs()).items.some(item => item.id === job.id));
+    await client.setFeedback(job.id, findingId, 'useful');
+    assert.equal((await jsonRequest(fixture.address, `/api/v1/jobs/${job.id}/feedback`, 'GET', headers)).body.items[0].rating, 'useful');
+    await client.retention({ max_age_days: null, max_terminal_jobs: null });
     await fixture.stop(); await fixture.start();
     await assert.rejects(client.refresh(), error => (error as { code: string }).code === 'SERVICE_RESTARTED');
     assert.equal((await jsonRequest(fixture.address, '/api/v1/status', 'GET', headers)).status, 401, 'restart revokes browser sessions');
@@ -49,6 +52,8 @@ test('actual backend shares cookie/editor identities and fingerprints across rec
     assert.equal((await client.connect(fixture.workspace)).id, repository.id);
     const persisted = await client.job(job.id);
     assert.deepEqual(persisted, job);
+    assert.equal((await client.feedback(persisted)).items[0].rating, 'useful');
+    assert.equal((await client.jobs({ status: 'completed', scope: 'unstaged', offset: 0 })).total, 1);
     assert.equal((await client.evidence(job.id, findingId)).finding.id, findingId);
     const restored = await client.refresh();
     assert.ok(restored.unstaged.files.some(file => file.path === 'sample.py'));
@@ -57,6 +62,8 @@ test('actual backend shares cookie/editor identities and fingerprints across rec
     assert.deepEqual(browserJob.body, persisted);
     await writeFile(path.join(fixture.workspace, 'sample.py'), source + '# changed\n');
     await assert.rejects(client.evidence(job.id, findingId), error => (error as { code: string }).code === 'SNAPSHOT_CHANGED');
+    assert.equal((await client.deleteJob(job.id)).deleted_jobs, 1);
+    assert.equal((await jsonRequest(fixture.address, `/api/v1/jobs/${job.id}/feedback`, 'GET', freshHeaders)).status, 404);
     assert.equal((await jsonRequest(fixture.address, `/api/v1/repositories/${repository.id}`, 'DELETE', freshHeaders)).status, 204);
     await assert.rejects(client.refresh(), error => (error as { code: string }).code === 'REPOSITORY_NOT_FOUND');
   } finally { client?.dispose(); await fixture.dispose(); }

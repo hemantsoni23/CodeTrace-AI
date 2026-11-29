@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **4B**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 20 API operations: the shared inspection/session foundation plus five review-job operations. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **4C**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 27 API operations, including history, feedback, and retention. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **4B**, 
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.5.0` |
+| Service version | `0.6.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -88,6 +88,13 @@ All paths below are relative to `http://127.0.0.1:8765` unless the port is overr
 | GET | `/api/v1/repositories/{repository_id}/diff` | 200 | Bounded source snapshots and diff/hunks. |
 | POST | `/api/v1/reviews` | 202 | Capture a scope and persist a queued deterministic review. |
 | GET | `/api/v1/jobs` | 200 | Paginated job metadata, optionally filtered. |
+| DELETE | `/api/v1/jobs` | 200 | Clear finished history globally or for one repository. |
+| DELETE | `/api/v1/jobs/{job_id}` | 200 | Delete one finished review and dependent data. |
+| GET | `/api/v1/jobs/{job_id}/feedback` | 200 | Read explicit finding ratings. |
+| PUT | `/api/v1/jobs/{job_id}/findings/{finding_id}/feedback` | 200 | Set one finding's usefulness rating. |
+| GET | `/api/v1/history/retention` | 200 | Read the global retention policy. |
+| PUT | `/api/v1/history/retention` | 200 | Replace the global opt-in retention policy. |
+| POST | `/api/v1/history/prune` | 200 | Apply the saved terminal-only policy now. |
 | GET | `/api/v1/jobs/{job_id}` | 200 | Detailed job and any completed findings. |
 | POST | `/api/v1/jobs/{job_id}/cancel` | 200 | Request cooperative cancellation. |
 | POST | `/api/v1/jobs/{job_id}/retry` | 202 | Submit a linked retry with fresh saved inputs. |
@@ -131,12 +138,12 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.5.0",
+  "service_version": "0.6.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
   "capabilities": ["service", "sessions", "repositories", "changes", "reviews", "jobs"],
   "database": "ready",
-  "schema_version": 2,
+  "schema_version": 3,
   "registered_repositories": 1,
   "model": "not_configured",
   "review_worker": "idle"
@@ -624,3 +631,84 @@ The dashboard's `http://127.0.0.1:8765/#review=JOB_UUID` is a UI link, not an AP
 To open evidence, fetch the detailed completed job and choose one of its finding IDs. Request `GET /repositories/{repository_id}/diff` using that job's `scope` and `snapshot_hash`. For untracked jobs, repeat `path` for **every** stored selected path, not just the finding's path. Validate repository/scope/hash, membership, after-side location, line bounds, and added-line overlap before navigation. A 409 `SNAPSHOT_CHANGED` means evidence is stale: retain historical finding metadata and offer a new review. Full source/diffs are not stored, so original evidence cannot be recovered from changed files. Finish-time staleness is a historical check; opening evidence checks again.
 
 4B clients display the latest 20 jobs per repository plus open-by-ID. Rich filtered/paginated history, feedback, and per-run deletion controls remain 4C. See the [4B walkthrough](stage-4b.md).
+
+## History and feedback (4C)
+
+Backend 0.6.0 uses API 1/schema 3. Existing schema-1/2 databases are backed up privately before transactional migration. Automatic retention is disabled on upgrade. These seven operations bring the API to **27 operations**; all use the existing bearer or cookie/Origin/CSRF rules. History reads never collect repository source.
+
+### GET /api/v1/jobs/{job_id}/feedback
+
+Returns `{"job_id":"11111111-1111-4111-8111-111111111111","items":[]}` for an unrated existing job. Each item has `finding_id`, `rating`, and ISO `updated_at`. At most 100 finding ratings exist per job. Missing/deleted jobs return 404 `JOB_NOT_FOUND`.
+
+### PUT /api/v1/jobs/{job_id}/findings/{finding_id}/feedback
+
+Upserts one explicit usefulness rating. The finding must belong to the named job; otherwise 404 `FINDING_NOT_FOUND`. Invalid ratings, free-text fields, or extra fields return 422. Body:
+
+```json
+{"rating":"useful"}
+```
+
+Allowed values: `useful`, `not_useful`, `unresolved`. No row means not rated; unresolved is an explicit choice. Returns 200:
+
+```json
+{"rating":"useful","finding_id":"22222222-2222-4222-8222-222222222222","updated_at":"2026-11-29T12:00:00Z"}
+```
+
+One rating per finding, with last successful write winning. Ratings are separate from the immutable original review result and are not evaluation ground truth. Fetch feedback again after another client writes; no live collaboration stream exists.
+
+### DELETE /api/v1/jobs/{job_id}
+
+Deletes one finished job, cascading its findings, feedback and idempotency key. Retry children survive with `retry_of: null`. Queued/running jobs return 409 `JOB_ACTIVE`; cancel and wait before deletion. Missing jobs return 404 `JOB_NOT_FOUND`. No body. Returns 200:
+
+```json
+{"deleted_jobs":1,"pending_jobs":0}
+```
+
+`pending_jobs` counts globally for a single-job deletion. Registration/source/Git files are unaffected. Deleted-key replay can submit a new run; there is no permanent idempotency tombstone. Deletion is not undoable through the application, and independent backups/open documents are unaffected.
+
+### DELETE /api/v1/jobs
+
+Clear **finished** history. Optional `repository_id=UUID` limits deletion to that registration; omit it to clear finished history across all repositories. No body. Returns 200 with the same deletion/count shape; `pending_jobs` counts only the requested scope. Queued/running jobs are preserved. Empty/missing scopes return zero deleted jobs. Status, scope and date list filters do not narrow this deletion operation. Clients must disclose the deletion scope explicitly.
+
+### GET /api/v1/history/retention
+
+Returns the global policy (200). Default:
+
+```json
+{"max_age_days":null,"max_terminal_jobs":null}
+```
+
+Both null disables automatic pruning. Metadata, static findings/locations, paths/hashes, skips/errors, timestamps, relationships and explicit ratings are retained locally; full source/diff/prompt is not. PY001 text does not quote source. Independent backups can retain deleted history.
+
+### PUT /api/v1/history/retention
+
+Full replacement; **both fields are required**. Body:
+
+```json
+{"max_age_days":30,"max_terminal_jobs":100}
+```
+
+`max_age_days`: null or strict integer 1–3650. `max_terminal_jobs`: null or strict integer 1–1000. No booleans or extra fields. Returns the saved policy (200), or 422. Enabling either limit authorises automatic deletion across **all** registered repositories. Saving does not synchronously prune; the worker applies it at startup and roughly every 60 seconds between jobs. Long jobs/reader commands can delay maintenance; when the service is stopped, no pruning occurs. Both null disables future pruning and cannot restore deleted rows.
+
+Pruning considers only terminal jobs, ordered by finish time (created time fallback), then creation time and ID, newest first. Delete the union of jobs older than the age cutoff and jobs beyond the newest count limit. Queued/running jobs never expire automatically. The 1,000-total-job capacity still applies; choose a count limit below 1,000 to leave submission headroom. Unexpired jobs can still fill the hard cap, returning `JOB_LIMIT` until finished history is deleted/pruned.
+
+### POST /api/v1/history/prune
+
+Apply the **saved** global policy immediately, with no body. Returns 200 deletion/count result with global pending count. Disabled policy deletes nothing. Uses the same terminal-only selection/cascades as periodic maintenance. Authentication/CSRF is required even when no records match.
+
+Additional `GET /jobs` filters: `scope=staged|unstaged|untracked`, `created_from` (inclusive) and `created_before` (exclusive). Timestamps must include a timezone, are normalised to UTC, and the lower bound must precede the upper bound (422 otherwise). Filters combine with existing `repository_id` and `status`; `limit` 1–50 and `offset` 0–100000 remain unchanged. Pages are newest first and each response's total/items share a transaction snapshot. Changes between requests can shift offset pages; refresh to see the latest state.
+
+Example CLI equivalents (the CLI reads the local credential privately):
+
+```sh
+backend/.venv/bin/codetrace-server jobs list --repository-id "$repo_id" --scope unstaged --status completed --limit 20 --offset 0 --data-dir /tmp/codetrace-stage4c
+backend/.venv/bin/codetrace-server jobs show-feedback "$job_id" --data-dir /tmp/codetrace-stage4c
+backend/.venv/bin/codetrace-server jobs feedback "$job_id" "$finding_id" --rating useful --data-dir /tmp/codetrace-stage4c
+backend/.venv/bin/codetrace-server jobs delete "$job_id" --yes --data-dir /tmp/codetrace-stage4c
+backend/.venv/bin/codetrace-server history retention --data-dir /tmp/codetrace-stage4c
+backend/.venv/bin/codetrace-server history configure --max-age-days 30 --max-terminal-jobs 100 --yes --data-dir /tmp/codetrace-stage4c
+backend/.venv/bin/codetrace-server history prune --yes --data-dir /tmp/codetrace-stage4c
+backend/.venv/bin/codetrace-server history clear --repository-id "$repo_id" --yes --data-dir /tmp/codetrace-stage4c
+```
+
+Omitting `--repository-id` on `history clear` clears finished history globally. `history configure --yes` with no limits disables automatic retention. CLI deletion/pruning/configuration requires `--yes`; UI clients show a confirmation with scope, pending-job and backup semantics. Use a disposable demo for destructive tests.

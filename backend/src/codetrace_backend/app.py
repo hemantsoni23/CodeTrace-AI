@@ -17,6 +17,7 @@ from .boundary import RequestBoundary, error_response
 from .config import Settings
 from .dashboard import mount_dashboard
 from .errors import ServiceError
+from .history import HistoryStore, history_router
 from .jobs_store import JobStore
 from .repositories import RepositoryService, repository_router
 from .reviews import ReviewService, ReviewWorker, review_router
@@ -152,7 +153,17 @@ def create_app(
             service_version=__version__,
             instance_id=instance,
             uptime_seconds=max(0, int(time.monotonic() - started)),
-            capabilities=["service", "sessions", "repositories", "changes", "reviews", "jobs"],
+            capabilities=[
+                "service",
+                "sessions",
+                "repositories",
+                "changes",
+                "reviews",
+                "jobs",
+                "history",
+                "feedback",
+                "retention",
+            ],
             review_worker="unavailable"
             if worker.unavailable
             else "running"
@@ -212,6 +223,7 @@ def create_app(
 
     app.include_router(repository_router(repositories, authenticate, authenticate_write))
     app.include_router(review_router(reviews, authenticate, authenticate_write))
+    app.include_router(history_router(HistoryStore(database), authenticate, authenticate_write))
     mount_dashboard(app, dashboard_directory)
     generated_schema = app.openapi
 

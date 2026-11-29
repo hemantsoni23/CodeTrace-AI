@@ -160,7 +160,7 @@ def main() -> None:
             payload = stop(client, instance_id)
         elif args.command == "repositories":
             payload = execute(client, args)
-        elif args.command in {"reviews", "jobs"}:
+        elif args.command in {"reviews", "jobs", "history"}:
             payload = execute_review(client, args)
         else:
             payload = client.request("GET", "/api/v1/schema")

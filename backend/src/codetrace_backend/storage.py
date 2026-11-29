@@ -73,6 +73,22 @@ MIGRATIONS = (
             "CREATE INDEX findings_job ON findings(job_id)",
         ),
     ),
+    Migration(
+        3,
+        (
+            """CREATE TABLE finding_feedback (
+                finding_id TEXT PRIMARY KEY REFERENCES findings(id) ON DELETE CASCADE,
+                rating TEXT NOT NULL CHECK(rating IN ('useful','not_useful','unresolved')),
+                updated_at TEXT NOT NULL
+            )""",
+            """CREATE TABLE history_retention (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                max_age_days INTEGER CHECK(max_age_days BETWEEN 1 AND 3650),
+                max_terminal_jobs INTEGER CHECK(max_terminal_jobs BETWEEN 1 AND 1000)
+            )""",
+            "INSERT INTO history_retention VALUES (1, NULL, NULL)",
+        ),
+    ),
 )
 
 
@@ -193,6 +209,19 @@ class Database:
                         "SELECT id, status, stage, result_json FROM jobs LIMIT 1"
                     ).fetchone()
                     connection.execute("SELECT id, payload_json FROM findings LIMIT 1").fetchone()
+                if MIGRATIONS[-1].version >= 3:
+                    connection.execute(
+                        "SELECT finding_id, rating, updated_at FROM finding_feedback LIMIT 1"
+                    ).fetchone()
+                    if (
+                        connection.execute(
+                            "SELECT max_age_days, max_terminal_jobs FROM history_retention WHERE singleton=1"
+                        ).fetchone()
+                        is None
+                    ):
+                        raise ServiceError(
+                            "DATABASE_SCHEMA_ERROR", "History retention settings are missing.", 503
+                        )
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ServiceError(
                         "DATABASE_SCHEMA_ERROR", "Database relationships failed validation.", 503

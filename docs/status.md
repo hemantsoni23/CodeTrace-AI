@@ -1,6 +1,30 @@
 # Current status
 
-**Stages 1–3 and checkpoints 4A–4B are implemented.** The first shared dashboard/editor review milestone is complete. Next is **4C: filtered history, feedback, retention, and deletion**, after owner testing/push. Local AI, indexing, provenance adapters, and evaluation remain planned.
+**Stages 1–4 are implemented.** Checkpoint **4C** completes shared offline reviews with filtered history, explicit finding feedback, retention, and deletion. Next is **5A: optional local-model provider integration**, after owner testing/push. Indexing, provenance adapters, comparison and evaluation remain planned.
+
+## Checkpoint 4C
+
+Backend 0.6.0/API 1/schema 3, dashboard 0.3.0, extension 0.4.0 add scope/status/date-filtered history pages, separate explicit usefulness ratings, retained-data disclosure, confirmed per-run/repository/global finished-history deletion, and global opt-in age/count retention. Seven new operations bring the API to 27. Migration backs up schema-1/2 databases and preserves original jobs/results; automatic retention starts disabled.
+
+Deletion cascades jobs/findings/ratings/submission keys and detaches surviving retry parent links. Queued/running jobs are protected. The worker prunes enabled policy at startup and approximately every minute between jobs, with the same store logic for manual pruning. Original review results remain immutable; feedback is a usefulness signal, not ground truth. No full source/diff/prompt storage or model is introduced.
+
+Verified locally on 29 November 2026:
+
+| Check | Result |
+| --- | --- |
+| Backend suite | 114 passed: existing regressions plus migration/backup preservation, feedback upsert/membership, auth/CSRF, aware date/scope filters, deletion cascades/races, running protection, retry detachment/key expiry, startup/periodic retention, and CLI confirmations. |
+| Shared Git reader | 20 passed. |
+| Dashboard unit/component | 22 passed, including explicit feedback and filtered/paginated history requests. |
+| Chromium workflows | 5 passed: prior inspection/review flows plus 21-run pagination, feedback persistence, deletion confirm/cancel, global policy/prune, source preservation, and expanded 390px data-controls bounds. History desktop/mobile screenshots inspected. |
+| Extension unit/navigation | 18 passed, including encoded history/date filters and explicit feedback/deletion methods and membership protection. |
+| Actual backend/editor integration | Passed: browser-cookie/editor job/result/feedback parity across restart and deletion with source preservation. |
+| Actual native host / installed VSIX | Development-host flow passed; final installed 0.4.0 VSIX also passed Chromium → restart → VS Code identity/evidence/feedback flow on VS Code 1.148.0. Browser-written Not useful survived restart in the native document; editor-written Useful matched the cookie client. Backend survived editor exit. |
+| Actual CLI workflow | Passed against an owned disposable service: filtered listing, feedback write/read, retention save/read, prune, single delete and global clear. No project Git state was changed. |
+| Setup/build/contracts/package | Locked offline uv upgrade to backend 0.6.0, dashboard production build/API drift check, extension compile/package, Ruff check/format passed. VSIX has 14 entries, matching MIT/license/README/version/latest client code, and no engine/tests/credential. |
+| Documentation | 24 Markdown files/links/fences, 18 JSON examples, all 27 API operations against OpenAPI, and 12 Mermaid diagrams checked. README/API/setup/architecture/database/privacy/stages and the 4C walkthrough updated. |
+| CI | Existing backend/dashboard/native vertical jobs include the expanded suites. Hosted execution is not claimed. |
+
+Use the [4C walkthrough](stage-4c.md) to upgrade, run the warning demo, filter/page history, rate findings, cancel/delete finished work, and try opt-in retention with disposable data. The 1,000-total-job cap remains; leave headroom with the finished-job count policy. Retention does not run while stopped, and long jobs can delay maintenance. Independent backups/open documents can retain deleted data. Feedback updates require refresh across clients; no live collaboration stream is claimed.
 
 ## Checkpoint 4B
 
@@ -127,13 +151,13 @@ Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lo
 
 ## Environment and limitations
 
-Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.5.0 with API version 1 and database schema 2. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.6.0 with API version 1 and database schema 3. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.
 - History-based rename/detached-HEAD integration fixtures remain a gap. Rename metadata and invalid UTF-8 filename display have synthetic coverage; tests/demo do not create commits.
 - Review execution has one narrow warning rule, CLI/API and both-client controls; no model is present.
-- Retained jobs are capped at 1,000; richer retention/history deletion arrives in 4C. Registration removal currently cascades reviews.
+- Retained jobs are capped at 1,000; opt-in terminal retention and confirmed per-run/bulk deletion are available in 4C. Registration removal also cascades reviews/feedback.
 - Registration config is fixed at creation; changing it currently requires explicit removal/re-registration. Active selection is shared state, while inspection routes always use an explicit repository ID.
 - Filesystem edits can race collection. Fingerprints identify collected input and can reject stale subsequent diff requests; they are not an atomic filesystem snapshot or proof of authorship.
 - In-flight reads may complete after metadata removal. Backup copies retain historical registration metadata until separately deleted.

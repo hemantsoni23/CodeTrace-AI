@@ -36,11 +36,21 @@ class ApiTests(unittest.TestCase):
         status = self.client.get("/api/v1/status", headers=self.bearer)
         self.assertEqual(status.status_code, 200)
         self.assertEqual(status.json()["database"], "ready")
-        self.assertEqual(status.json()["schema_version"], 2)
+        self.assertEqual(status.json()["schema_version"], 3)
         self.assertEqual(status.json()["registered_repositories"], 0)
         self.assertEqual(
             status.json()["capabilities"],
-            ["service", "sessions", "repositories", "changes", "reviews", "jobs"],
+            [
+                "service",
+                "sessions",
+                "repositories",
+                "changes",
+                "reviews",
+                "jobs",
+                "history",
+                "feedback",
+                "retention",
+            ],
         )
         self.assertNotIn(str(self.settings.data_dir), status.text)
 

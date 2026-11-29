@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
 import { BackendClient, Inspection } from './backendClient';
-import { Finding, JobSummary, ReviewJob, Scope } from './apiTypes';
+import { Finding, JobSummary, ReviewJob, Scope, HistoryFilters, FindingFeedback } from './apiTypes';
 import { ClientError } from './credentials';
 import { editorLine, resolveWorkspacePath } from './navigation';
 import { pending, retryable, reviewText } from './reviews';
@@ -41,6 +41,10 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
   private items: JobSummary[] = [];
   private selected?: ReviewJob;
   private epoch = 0;
+  private filters: HistoryFilters = {};
+  private total = 0;
+  private listEpoch = 0;
+  private feedback: Record<string, FindingFeedback> = {};
   private timer?: ReturnType<typeof setTimeout>;
   private busy = false;
   private attempt?: { body: string; key: string };
@@ -51,7 +55,7 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
     context.subscriptions.push(this, this.view, vscode.workspace.registerTextDocumentContentProvider('codetrace-review', {
       onDidChange: this.documentChanged.event,
       provideTextDocumentContent: uri => this.selected && uri.path === `/${this.selected.id}.txt`
-        ? reviewText(this.selected) : 'Review selection changed. Open this review by ID to refresh its metadata.',
+        ? reviewText(this.selected) + '\n\nFeedback (latest explicit ratings; not ground truth):\n' + Object.values(this.feedback).map(item => `${item.finding_id}: ${item.rating} (${item.updated_at})`).join('\n') : 'Review selection changed. Open this review by ID to refresh its metadata.',
     }));
     const commands: Record<string, (...args: any[]) => unknown> = {
       review: (scope?: Scope) => this.start(scope), refreshReviews: () => this.refresh(),
@@ -60,6 +64,10 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
       retryReview: (item?: JobItem) => this.mutate('retry', item?.job.id),
       openFinding: (id?: string) => this.openFinding(id),
       openReviewDashboard: () => this.dashboard(),
+      filterReviews: () => this.filter(), nextReviewPage: () => this.page(20), previousReviewPage: () => this.page(-20),
+      rateFinding: (id?: string, rating?: FindingFeedback['rating']) => this.rate(id, rating),
+      deleteReview: () => this.remove(false), clearReviewHistory: () => this.remove(true),
+      configureRetention: () => this.configureRetention(),
     };
     for (const [name, handler] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(`codetrace.${name}`, async (...args: any[]) => {
       try { return await handler(...args); } catch (error) { this.fail(error); throw error; }
@@ -83,12 +91,28 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
   }
 
   async refresh(): Promise<void> {
-    const epoch = this.epoch;
+    const epoch = this.epoch, listEpoch = ++this.listEpoch;
     const { client } = await this.host.connection();
-    const page = await client.jobs();
-    if (epoch !== this.epoch) return;
+    const page = await client.jobs({ ...this.filters });
+    if (epoch !== this.epoch || listEpoch !== this.listEpoch) return;
+    this.total = page.total;
+    if ((this.filters.offset ?? 0) > 0 && (this.filters.offset ?? 0) >= this.total) { this.filters.offset = 0; return this.refresh(); }
     this.items = page.items; this.changed.fire();
-    this.view.message = `Latest ${page.items.length} of ${page.total} persisted reviews. Open an older run by ID. No model required.`;
+    const selected = this.selected;
+    if (selected) {
+      try {
+        const job = await client.job(selected.id);
+        const feedback = await client.feedback(job);
+        if (epoch !== this.epoch || listEpoch !== this.listEpoch || this.selected?.id !== selected.id) return;
+        this.feedback = Object.fromEntries(feedback.items.map(item => [item.finding_id, item])); this.update(job);
+      } catch (error) {
+        if (!(error instanceof ClientError && error.code === 'JOB_NOT_FOUND')) throw error;
+        if (epoch !== this.epoch || listEpoch !== this.listEpoch) return;
+        this.selected = undefined; this.feedback = {}; clearTimeout(this.timer);
+        this.documentChanged.fire(this.uri(selected.id)); this.changed.fire();
+      }
+    }
+    this.view.message = `Page ${Math.floor((this.filters.offset ?? 0) / 20) + 1} · ${page.total} matching reviews. Newest first; opened run stays pinned outside filters. Refresh/open to sync feedback.`;
   }
 
   private uri(id: string) { return vscode.Uri.from({ scheme: 'codetrace-review', path: `/${id}.txt` }); }
@@ -98,10 +122,13 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
     if (!id) return;
     clearTimeout(this.timer);
     const epoch = ++this.epoch;
-    this.selected = undefined; this.changed.fire();
+    this.selected = undefined; this.feedback = {}; this.changed.fire();
     const { client } = await this.host.connection();
     const job = await client.job(id.trim());
     if (epoch !== this.epoch) return;
+    const feedback = await client.feedback(job);
+    if (epoch !== this.epoch) return;
+    this.feedback = Object.fromEntries(feedback.items.map(item => [item.finding_id, item]));
     this.update(job);
     await this.refresh();
     if (epoch !== this.epoch) return;
@@ -124,6 +151,11 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
       try {
         const job = await client.job(id);
         if (epoch !== this.epoch) return;
+        if (!pending(job)) {
+          const feedback = await client.feedback(job);
+          if (epoch !== this.epoch) return;
+          this.feedback = Object.fromEntries(feedback.items.map(item => [item.finding_id, item]));
+        }
         this.update(job);
         if (pending(job)) this.poll(client, id, epoch);
         else await this.refresh();
@@ -197,6 +229,69 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
     await vscode.window.showTextDocument(document, { preview: true, selection: new vscode.Range(start, 0, end, document.lineAt(end).text.length) });
   }
 
+  private async filter(): Promise<void> {
+    const status = await vscode.window.showQuickPick(['All statuses', 'queued','running','completed','failed','cancelled','interrupted'], { placeHolder: 'History status' });
+    if (!status) return;
+    const scope = await vscode.window.showQuickPick(['All scopes','staged','unstaged','untracked'], { placeHolder: 'History scope' });
+    if (!scope) return;
+    const from = await vscode.window.showInputBox({ prompt: 'Created from, inclusive (ISO timestamp with timezone); blank for no limit', value: this.filters.created_from ?? '' });
+    if (from === undefined) return;
+    const before = await vscode.window.showInputBox({ prompt: 'Created before, exclusive (ISO timestamp with timezone); blank for no limit', value: this.filters.created_before ?? '' });
+    if (before === undefined) return;
+    for (const date of [from, before]) if (date && (!/(Z|[+-]\d{2}:\d{2})$/i.test(date) || !Number.isFinite(Date.parse(date)))) throw new Error('Use an ISO timestamp with timezone.');
+    this.filters = { status: status === 'All statuses' ? undefined : status, scope: scope === 'All scopes' ? undefined : scope, created_from: from ? new Date(from).toISOString() : undefined, created_before: before ? new Date(before).toISOString() : undefined, offset: 0 };
+    await this.refresh();
+  }
+  private async page(delta: number): Promise<void> {
+    const offset = Math.max(0, (this.filters.offset ?? 0) + delta);
+    if (offset >= this.total && offset !== 0) return;
+    this.filters.offset = offset; await this.refresh();
+  }
+  private async rate(id?: string, rating?: FindingFeedback['rating']) {
+    const job = this.selected;
+    if (!job) throw new Error('Open a completed review first.');
+    const epoch = this.epoch;
+    id ??= (await vscode.window.showQuickPick((job.result?.findings ?? []).map(item => ({ label: `${item.path}:${item.line_start}`, description: item.title, id: item.id })), { placeHolder: 'Select finding to rate' }))?.id;
+    if (!id) return;
+    rating ??= (await vscode.window.showQuickPick([{ label: 'Useful', value: 'useful' as const }, { label: 'Not useful', value: 'not_useful' as const }, { label: 'Unresolved', value: 'unresolved' as const }], { placeHolder: 'Feedback is a usefulness signal, not ground truth' }))?.value;
+    if (!rating) return;
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Review selection changed.');
+    const { client } = await this.host.connection();
+    const value = await client.setFeedback(job.id, id, rating);
+    if (epoch === this.epoch) { this.feedback[id] = value; this.documentChanged.fire(this.uri(job.id)); }
+    return value;
+  }
+  private async remove(all: boolean): Promise<void> {
+    if (this.busy) return;
+    const job = this.selected, epoch = this.epoch;
+    if (!all && !job) throw new Error('Open a finished review first.');
+    const scope = all ? await vscode.window.showQuickPick(['This repository', 'All repositories'], { placeHolder: 'Clear finished history scope' }) : undefined;
+    if (all && !scope) return;
+    const answer = await vscode.window.showWarningMessage(`Permanently delete ${all ? `finished history: ${scope}` : `review ${job!.id}`}? Findings, feedback and submission keys are removed. Pending jobs, repository files and independent backups remain.`, { modal: true }, 'Delete history');
+    if (answer !== 'Delete history') return;
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Review selection changed.');
+    this.busy = true;
+    try {
+      const { client } = await this.host.connection();
+      const result = all ? await client.clearHistory(scope === 'All repositories') : await client.deleteJob(job!.id);
+      if (epoch !== this.epoch) return;
+      this.reset(); await this.refresh();
+      this.view.message = `Deleted ${result.deleted_jobs} finished reviews; ${result.pending_jobs} pending jobs preserved in scope.`;
+    } finally { this.busy = false; }
+  }
+  private async configureRetention(): Promise<void> {
+    const { client } = await this.host.connection();
+    const policy = await client.retention();
+    const maxAge = await vscode.window.showInputBox({ prompt: 'Global maximum finished-job age in days (1–3650); blank disables age retention', value: String(policy.max_age_days ?? '') });
+    if (maxAge === undefined) return;
+    const maxCount = await vscode.window.showInputBox({ prompt: 'Global maximum finished jobs (1–1000); blank disables count retention', value: String(policy.max_terminal_jobs ?? '') });
+    if (maxCount === undefined) return;
+    const value = { max_age_days: maxAge ? Number(maxAge) : null, max_terminal_jobs: maxCount ? Number(maxCount) : null };
+    if ((maxAge && (!Number.isInteger(value.max_age_days) || value.max_age_days! < 1 || value.max_age_days! > 3650)) || (maxCount && (!Number.isInteger(value.max_terminal_jobs) || value.max_terminal_jobs! < 1 || value.max_terminal_jobs! > 1000))) throw new Error('Retention limits are out of range.');
+    const answer = await vscode.window.showWarningMessage('Save global automatic retention? Enabled limits permanently delete finished jobs/findings/feedback across all repositories at startup and about every minute. Pending jobs and backups remain. Blank limits disable pruning.', { modal: true }, 'Save retention');
+    if (answer === 'Save retention') await client.retention(value);
+  }
+
   private async dashboard(): Promise<void> {
     const { client } = await this.host.connection();
     const address = new URL(client.address.href);
@@ -211,11 +306,11 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
   }
 
   reset(): void {
-    this.epoch++; clearTimeout(this.timer);
+    this.epoch++; this.listEpoch++; clearTimeout(this.timer);
     const previous = this.selected;
     this.selected = undefined;
     if (previous) this.documentChanged.fire(this.uri(previous.id)); this.items = []; this.changed.fire();
-    this.attempt = undefined; this.retryAttempt = undefined;
+    this.attempt = undefined; this.retryAttempt = undefined; this.filters = {}; this.feedback = {}; this.total = 0;
     this.view.message = 'Connection closed. Backend jobs continue. Reconnect, then refresh reviews or open a review ID.';
   }
   dispose(): void { this.reset(); this.changed.dispose(); this.documentChanged.dispose(); }

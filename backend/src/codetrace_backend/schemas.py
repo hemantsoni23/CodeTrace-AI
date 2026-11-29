@@ -273,3 +273,32 @@ class JobPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+FeedbackRating = Literal["useful", "not_useful", "unresolved"]
+
+
+class FeedbackUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rating: FeedbackRating
+
+
+class FindingFeedback(FeedbackUpdate):
+    finding_id: UUID
+    updated_at: datetime
+
+
+class JobFeedback(BaseModel):
+    job_id: UUID
+    items: list[FindingFeedback]
+
+
+class RetentionSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_age_days: int | None = Field(ge=1, le=3650, strict=True)
+    max_terminal_jobs: int | None = Field(ge=1, le=1000, strict=True)
+
+
+class HistoryDeletion(BaseModel):
+    deleted_jobs: int
+    pending_jobs: int

@@ -156,7 +156,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
           <button aria-current={tab === 'reviews' ? 'page' : undefined} onClick={() => setTab('reviews')}>Reviews</button></nav>
         {tab === 'changes' ? <ChangesView key={active.id} api={api} repository={active} onError={onError} onRemove={() => removal.current?.showModal()}
           onReview={payload => { setReviewDraft(payload); setTab('reviews'); }} /> :
-          <ReviewWorkspace key={active.id} api={api} repository={active} draft={reviewDraft} jobId={reviewId} onOpenJob={openReview} onError={onError} />}
+          <ReviewWorkspace key={active.id} api={api} repository={active} draft={reviewDraft} jobId={reviewId} onDeleted={() => { setReviewId(null); window.history.replaceState(null, '', window.location.pathname); }} onOpenJob={openReview} onError={onError} />}
       </> :
         !busy && <section className="empty-workspace"><p className="eyebrow">Ready when you are</p><h1>A clear view of your changes.</h1>
           <p>Register a trusted local repository or choose one from the sidebar.</p>

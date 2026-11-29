@@ -15,6 +15,8 @@ try {
   const findingId = await page.locator('[data-finding-id]').getAttribute('data-finding-id');
   await page.getByRole('button', { name: /Open evidence/ }).click();
   await page.getByLabel('Validated finding evidence').waitFor();
+  await page.getByLabel('Feedback for sample.py:3').selectOption('not_useful');
+  await page.getByText(/Feedback is a usefulness signal/).waitFor();
   await page.reload();
   await page.locator(`[data-finding-id="${findingId}"]`).waitFor();
   process.stdout.write(JSON.stringify({ jobId: job.id, findingId }));

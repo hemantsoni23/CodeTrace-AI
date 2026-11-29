@@ -2,7 +2,7 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, reopen recent persisted findings, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local AI, advanced history/feedback, indexing, provenance adapters, and evaluations remain planned.
+**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local AI, indexing, provenance adapters, and evaluations remain planned.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
@@ -78,9 +78,33 @@ sequenceDiagram
     end
 ```
 
+## Manage review history
+
+Checkpoint **4C** completes Stage 4. In **Reviews**, filter history by status, scope and created time; use Next/Previous for older runs. Finding cards offer **Useful / Not useful / Unresolved** feedback, stored separately from original results. Expand **History storage and retention** for the local-data disclosure, confirmed deletion, and global opt-in automatic retention. Pending jobs are preserved.
+
+VS Code provides the same data through **Filter Review History**, **Rate Finding**, **Delete Selected Review**, **Clear Finished Review History**, and **Configure Global Review Retention**. Completed run IDs/results and ratings persist across restart. Feedback is a usefulness signal; source attribution remains unknown.
+
+Backend **0.6.0** upgrades schema 1/2 to **3** with a private pre-migration backup. Stop your old service before setup/restart. Automatic retention starts disabled; enabling age/count limits authorises deletion of finished history globally. Backups and open documents are independent. Follow the [4C testing walkthrough](docs/stage-4c.md) for the demo, upgrade, new controls and CLI commands.
+
+```mermaid
+flowchart TD
+    Clients["Dashboard / VS Code / CLI"] --> API["Authenticated local API"]
+    API --> History["Filtered history pages"]
+    API --> Rating["Explicit usefulness rating"]
+    Rating --> Feedback[("Separate feedback row")]
+    API --> Policy["Opt-in global retention"]
+    Policy --> Maintenance["Startup / periodic / manual prune"]
+    API --> Delete["Confirmed finished-history deletion"]
+    Maintenance --> Guard{"Terminal job?"}
+    Delete --> Guard
+    Guard -->|No| Keep["Preserve queued / running work"]
+    Guard -->|Yes| Cascade["Delete job, findings, feedback and key"]
+    Cascade --> Preserve["Keep registrations, source and Git files"]
+```
+
 ## Architecture roadmap
 
-The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, and both-client review controls are implemented; richer context, AI, feedback, and evaluation remain planned.
+The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, and both-client review controls are implemented; richer context, AI, and evaluation remain planned.
 
 ```mermaid
 flowchart LR
@@ -154,7 +178,7 @@ backend/.venv/bin/codetrace-server health --data-dir /tmp/codetrace-stage2b
 backend/.venv/bin/codetrace-server schema --data-dir /tmp/codetrace-stage2b
 ```
 
-The CLI reads the private token file automatically. Detailed health shows a ready schema-2 database, registration count, and unconfigured model. `health --public` returns minimal readiness. The [API reference](docs/api.md) includes all endpoint addresses, request bodies, query fields, responses, authentication, errors, and curl examples; the authenticated OpenAPI schema can be imported into a local API tool.
+The CLI reads the private token file automatically. Detailed health shows a ready schema-3 database, registration count, and unconfigured model. `health --public` returns minimal readiness. The [API reference](docs/api.md) includes all endpoint addresses, request bodies, query fields, responses, authentication, errors, and curl examples; the authenticated OpenAPI schema can be imported into a local API tool.
 
 Create and register a synthetic repository without making a commit:
 
@@ -270,7 +294,7 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | 1 | Workspace and saved-change inspection | Implemented; its stdio transport is superseded by 3B. |
 | 2 | Authenticated local backend, migrations, repository API, CLI start/health | 2A and 2B implemented and verified locally. |
 | 3 | Dashboard changes workflow and extension migration to the shared API | 3A and 3B implemented; shared review integration completed in 4B. |
-| 4 | Persistent review jobs, offline findings, shared history and feedback | 4A and 4B implemented: first both-client review milestone complete. Next: 4C history, feedback, retention/deletion. |
+| 4 | Persistent review jobs, offline findings, shared history and feedback | 4A–4C complete: shared deterministic reviews, history, feedback, retention/deletion. Next: 5A optional local-model integration. |
 | 5 | Optional validated local-model review | Planned. |
 | 6 | Incremental indexing and explainable related-context retrieval | Planned. |
 | 7 | Source evidence, opt-in provenance adapter, and run comparison | Planned. |
@@ -287,7 +311,7 @@ Setup is explicit: `setup-backend.sh` prepares the locked API environment; `setu
 npm --prefix extension run package
 ```
 
-Use VS Code's **Extensions → Install from VSIX** to install `extension/codetrace-local-review-0.3.0.vsix`. It includes the MIT license and HTTP client, with no Python engine or token. Configure the separately started backend and register your trusted workspace first.
+Use VS Code's **Extensions → Install from VSIX** to install `extension/codetrace-local-review-0.4.0.vsix`. It includes the MIT license and HTTP client, with no Python engine or token. Configure the separately started backend and register your trusted workspace first.
 
 [Setup](docs/setup.md) · [Architecture](docs/architecture.md) · [API reference](docs/api.md) · [Database operations](docs/database.md) · [Historical stdio protocol](docs/protocol.md) · [Privacy](docs/privacy.md) · [Delivery stages](docs/stages.md) · [Status](docs/status.md)
 

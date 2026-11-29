@@ -107,7 +107,7 @@ class JobStore:
             if connection.execute("SELECT count(*) FROM jobs").fetchone()[0] >= MAX_JOBS:
                 raise ServiceError(
                     "JOB_LIMIT",
-                    "The 1,000-job storage limit is reached. Remove an unneeded repository registration and its reviews, or back up and use a separate data directory.",
+                    "The 1,000-job storage limit is reached. Delete unneeded finished review history or configure retention. Pending jobs are never pruned.",
                     409,
                 )
             if (
@@ -140,7 +140,16 @@ class JobStore:
             connection.commit()
         return self.get(identifier)
 
-    def list(self, limit: int, offset: int, repository_id: str | None, status: str | None) -> dict:
+    def list(
+        self,
+        limit: int,
+        offset: int,
+        repository_id: str | None,
+        status: str | None,
+        scope: str | None = None,
+        created_from: str | None = None,
+        created_before: str | None = None,
+    ) -> dict:
         clauses, parameters = [], []
         if repository_id:
             clauses.append("repository_id=?")
@@ -148,6 +157,14 @@ class JobStore:
         if status:
             clauses.append("status=?")
             parameters.append(status)
+        for column, operator, value in (
+            ("scope", "=", scope),
+            ("created_at", ">=", created_from),
+            ("created_at", "<", created_before),
+        ):
+            if value is not None:
+                clauses.append(f"{column}{operator}?")
+                parameters.append(value)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         with self.database.connection() as connection:
             connection.execute("BEGIN")

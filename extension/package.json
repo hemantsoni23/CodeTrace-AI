@@ -2,7 +2,7 @@
   "name": "codetrace-local-review",
   "displayName": "CodeTrace",
   "description": "Review saved Python changes through one local backend with persisted findings and validated evidence.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "codetrace-local",
   "license": "MIT",
   "engines": {
@@ -104,6 +104,34 @@
         "command": "codetrace.openReviewDashboard",
         "title": "CodeTrace: Open Review in Dashboard",
         "icon": "$(link-external)"
+      },
+      {
+        "command": "codetrace.filterReviews",
+        "title": "CodeTrace: Filter Review History"
+      },
+      {
+        "command": "codetrace.nextReviewPage",
+        "title": "CodeTrace: Next Review History Page"
+      },
+      {
+        "command": "codetrace.previousReviewPage",
+        "title": "CodeTrace: Previous Review History Page"
+      },
+      {
+        "command": "codetrace.rateFinding",
+        "title": "CodeTrace: Rate Finding"
+      },
+      {
+        "command": "codetrace.deleteReview",
+        "title": "CodeTrace: Delete Selected Review"
+      },
+      {
+        "command": "codetrace.clearReviewHistory",
+        "title": "CodeTrace: Clear Finished Review History"
+      },
+      {
+        "command": "codetrace.configureRetention",
+        "title": "CodeTrace: Configure Global Review Retention"
       }
     ],
     "viewsContainers": {
@@ -170,6 +198,34 @@
         },
         {
           "command": "codetrace.openReviewDashboard",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.filterReviews",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.nextReviewPage",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.previousReviewPage",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.rateFinding",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.deleteReview",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.clearReviewHistory",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.configureRetention",
           "when": "view == codetrace.reviews"
         }
       ],
