@@ -1,0 +1,264 @@
+import hashlib
+import json
+from uuid import uuid4
+
+from .errors import ServiceError
+from .storage import Database, now
+
+MAX_PENDING = 100
+MAX_JOBS = 1000
+TERMINAL = {"completed", "failed", "cancelled", "interrupted"}
+RETRYABLE = {"failed", "cancelled", "interrupted"}
+
+
+def fingerprint(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+class JobStore:
+    def __init__(self, database: Database):
+        self.database = database
+
+    @staticmethod
+    def record(row) -> dict:
+        value = dict(row)
+        for field in ("paths", "limits", "exclusions"):
+            value[field] = json.loads(value.pop(f"{field}_json"))
+        encoded = value.pop("result_json")
+        value["result"] = json.loads(encoded) if encoded else None
+        value["cancel_requested"] = bool(value["cancel_requested"])
+        value.pop("request_hash")
+        value.pop("idempotency_hash")
+        return value
+
+    def get(self, identifier: str) -> dict:
+        with self.database.connection() as connection:
+            connection.execute("BEGIN")
+            row = connection.execute("SELECT * FROM jobs WHERE id=?", (identifier,)).fetchone()
+            if row is None:
+                raise ServiceError("JOB_NOT_FOUND", "Review job not found.", 404)
+            value = self.record(row)
+            if value["result"] is not None:
+                value["result"]["findings"] = [
+                    json.loads(item[0])
+                    for item in connection.execute(
+                        "SELECT payload_json FROM findings WHERE job_id=? ORDER BY rowid",
+                        (identifier,),
+                    )
+                ]
+            return value
+
+    def replay(self, key: str | None, request_hash: str) -> dict | None:
+        if key is None:
+            return None
+        with self.database.connection() as connection:
+            row = connection.execute(
+                "SELECT id, request_hash FROM jobs WHERE idempotency_hash=?", (fingerprint(key),)
+            ).fetchone()
+        if row is None:
+            return None
+        if row["request_hash"] != request_hash:
+            raise ServiceError(
+                "IDEMPOTENCY_CONFLICT", "This idempotency key belongs to another request.", 409
+            )
+        return self.get(row["id"])
+
+    def create(
+        self,
+        payload: dict,
+        snapshot: dict,
+        record: dict,
+        key: str | None,
+        request_hash: str,
+        retry_of: str | None = None,
+    ) -> dict:
+        identifier = str(uuid4())
+        with self.database.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if key is not None:
+                old = connection.execute(
+                    "SELECT id, request_hash FROM jobs WHERE idempotency_hash=?",
+                    (fingerprint(key),),
+                ).fetchone()
+                if old:
+                    if old["request_hash"] != request_hash:
+                        raise ServiceError(
+                            "IDEMPOTENCY_CONFLICT", "This key belongs to another request.", 409
+                        )
+                    return self.get(old["id"])
+            if not connection.execute(
+                "SELECT id FROM repositories WHERE id=?", (payload["repository_id"],)
+            ).fetchone():
+                raise ServiceError(
+                    "REPOSITORY_NOT_FOUND", "Repository registration not found.", 404
+                )
+            if retry_of:
+                parent = connection.execute(
+                    "SELECT status FROM jobs WHERE id=?", (retry_of,)
+                ).fetchone()
+                if not parent or parent[0] not in RETRYABLE:
+                    raise ServiceError(
+                        "JOB_NOT_RETRYABLE",
+                        "Only failed, cancelled, or interrupted jobs can be retried.",
+                        409,
+                    )
+            if connection.execute("SELECT count(*) FROM jobs").fetchone()[0] >= MAX_JOBS:
+                raise ServiceError(
+                    "JOB_LIMIT",
+                    "The 1,000-job storage limit is reached. Remove an unneeded repository registration and its reviews, or back up and use a separate data directory.",
+                    409,
+                )
+            if (
+                connection.execute(
+                    "SELECT count(*) FROM jobs WHERE status IN ('queued','running')"
+                ).fetchone()[0]
+                >= MAX_PENDING
+            ):
+                raise ServiceError("QUEUE_FULL", "At most 100 jobs may be queued or running.", 409)
+            connection.execute(
+                """INSERT INTO jobs (id, repository_id, kind, status, scope, paths_json,
+                   snapshot_hash, base_ref, limits_json, exclusions_json, request_hash,
+                   idempotency_hash, retry_of, created_at)
+                   VALUES (?, ?, 'review', 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    identifier,
+                    payload["repository_id"],
+                    payload["scope"],
+                    json.dumps(payload["paths"]),
+                    snapshot["snapshot_hash"],
+                    snapshot["base_ref"],
+                    json.dumps(record["limits"]),
+                    json.dumps(record["exclusions"]),
+                    request_hash,
+                    fingerprint(key) if key else None,
+                    retry_of,
+                    now(),
+                ),
+            )
+            connection.commit()
+        return self.get(identifier)
+
+    def list(self, limit: int, offset: int, repository_id: str | None, status: str | None) -> dict:
+        clauses, parameters = [], []
+        if repository_id:
+            clauses.append("repository_id=?")
+            parameters.append(repository_id)
+        if status:
+            clauses.append("status=?")
+            parameters.append(status)
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        with self.database.connection() as connection:
+            connection.execute("BEGIN")
+            total = connection.execute("SELECT count(*) FROM jobs" + where, parameters).fetchone()[
+                0
+            ]
+            rows = connection.execute(
+                "SELECT * FROM jobs"
+                + where
+                + " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+                (*parameters, limit, offset),
+            ).fetchall()
+            return {
+                "items": [self.record(row) for row in rows],
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+            }
+
+    def recover(self) -> None:
+        with self.database.connection() as connection:
+            connection.execute(
+                """UPDATE jobs SET status=CASE WHEN cancel_requested=1 THEN 'cancelled' ELSE 'interrupted' END,
+                   stage=NULL, finished_at=?, error_code=CASE WHEN cancel_requested=1 THEN NULL ELSE 'SERVICE_RESTARTED' END,
+                   error_message=CASE WHEN cancel_requested=1 THEN NULL ELSE 'Execution was interrupted by service restart. Retry explicitly.' END
+                   WHERE status='running'""",
+                (now(),),
+            )
+
+    def claim(self) -> dict | None:
+        with self.database.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone():
+                return None
+            row = connection.execute(
+                "SELECT id FROM jobs WHERE status='queued' ORDER BY created_at, id LIMIT 1"
+            ).fetchone()
+            if row is None:
+                return None
+            connection.execute(
+                "UPDATE jobs SET status='running', stage='collecting_context', started_at=? WHERE id=?",
+                (now(), row[0]),
+            )
+            connection.commit()
+        try:
+            return self.get(row[0])
+        except ServiceError as error:
+            if error.code == "JOB_NOT_FOUND":
+                return None
+            raise
+
+    def stage(self, identifier: str, stage: str) -> None:
+        with self.database.connection() as connection:
+            connection.execute(
+                "UPDATE jobs SET stage=? WHERE id=? AND status='running'", (stage, identifier)
+            )
+
+    def cancel(self, identifier: str) -> dict:
+        with self.database.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT status FROM jobs WHERE id=?", (identifier,)).fetchone()
+            if row is None:
+                raise ServiceError("JOB_NOT_FOUND", "Review job not found.", 404)
+            if row[0] == "queued":
+                connection.execute(
+                    "UPDATE jobs SET status='cancelled', cancel_requested=1, finished_at=? WHERE id=?",
+                    (now(), identifier),
+                )
+            elif row[0] == "running":
+                connection.execute("UPDATE jobs SET cancel_requested=1 WHERE id=?", (identifier,))
+            connection.commit()
+        return self.get(identifier)
+
+    def finish(
+        self,
+        identifier: str,
+        status: str,
+        *,
+        result: dict | None = None,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        with self.database.connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT status, cancel_requested FROM jobs WHERE id=?", (identifier,)
+            ).fetchone()
+            if row is None or row["status"] != "running":
+                return
+            if row["cancel_requested"]:
+                status, result, error_code, error_message = "cancelled", None, None, None
+            findings = result.get("findings", []) if result else []
+            metadata = (
+                {key: value for key, value in result.items() if key != "findings"}
+                if result
+                else None
+            )
+            connection.execute(
+                """UPDATE jobs SET status=?, stage=NULL, finished_at=?, error_code=?, error_message=?, result_json=? WHERE id=?""",
+                (
+                    status,
+                    now(),
+                    error_code,
+                    error_message,
+                    json.dumps(metadata) if metadata else None,
+                    identifier,
+                ),
+            )
+            for finding in findings:
+                connection.execute(
+                    "INSERT INTO findings VALUES (?, ?, ?, ?)",
+                    (finding["id"], identifier, finding["fingerprint"], json.dumps(finding)),
+                )
+            connection.commit()

@@ -3,6 +3,7 @@ import fnmatch
 import os
 import subprocess
 import tempfile
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
 from .errors import ReviewError
@@ -16,7 +17,8 @@ DEFAULT_EXCLUSIONS = (
 
 class Repository:
     def __init__(self, root: Path, exclusions: list[str] | None = None,
-                 limits: CollectionLimits | None = None):
+                 limits: CollectionLimits | None = None, check_cancel: Callable[[], None] | None = None):
+        self.check_cancel = check_cancel or (lambda: None)
         self.root = root.resolve(strict=True)
         self.exclusions = (*DEFAULT_EXCLUSIONS, *(exclusions or []))
         self.limits = limits or CollectionLimits()
@@ -32,6 +34,7 @@ class Repository:
 
     def git(self, *args: str, limit: int = 4 * 1024 * 1024,
             allow_exit_one: bool = False) -> bytes:
+        self.check_cancel()
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1",
                     "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
@@ -42,6 +45,7 @@ class Repository:
             with tempfile.TemporaryFile() as output:
                 result = subprocess.run(command, cwd=self.root, env=env, stdout=output,
                                         stderr=subprocess.PIPE, timeout=15, check=False)
+                self.check_cancel()
                 if result.returncode == 1 and allow_exit_one:
                     return b""
                 if result.returncode:
@@ -133,6 +137,7 @@ class Repository:
         changes, limitations = [], []
         used, count = 0, 0
         for status, path, old_path, old_mode, new_mode, old_oid, new_oid in entries:
+            self.check_cancel()
             change = Change(path, status, old_path)
             changes.append(change)
             try:

@@ -128,7 +128,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
           <p className="footnote">Staged and unstaged scopes stay separate. Untracked source is read only when selected.</p></section>}
     </div>
     <dialog ref={removal} aria-labelledby="remove-heading" onCancel={event => { if (removing) event.preventDefault(); }}>
-      <h2 id="remove-heading">Remove {active?.name}?</h2><p>This removes the registration and clears its active selection. Repository files and Git state stay on disk.</p>
+      <h2 id="remove-heading">Remove {active?.name}?</h2><p>This removes the registration, its stored review jobs and findings, and clears its active selection. Repository files and Git state stay on disk.</p>
       <p>Existing database backups may retain registration metadata.</p>
       <div className="actions"><button disabled={removing} onClick={() => removal.current?.close()}>Cancel</button>
         <button className="destructive" disabled={removing} onClick={() => void remove()}>{removing ? 'Removing…' : 'Remove registration'}</button></div>

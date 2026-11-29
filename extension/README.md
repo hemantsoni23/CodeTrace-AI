@@ -2,7 +2,7 @@
 
 Inspect registered Python repositories through your local CodeTrace backend.
 
-CodeTrace provides a native change tree, separate staged/index and unstaged/saved scopes, snapshot diffs, and old/new changed-line navigation. Untracked source is inspected only when selected. Review jobs, AI findings, and shared review history are planned.
+CodeTrace provides a native change tree, separate staged/index and unstaged/saved scopes, snapshot diffs, and old/new changed-line navigation. Untracked source is inspected only when selected. Deterministic review jobs are available through the backend API/CLI; editor review controls, AI findings, and history views are planned.
 
 Start the CodeTrace backend explicitly and register your trusted repository root through its dashboard or CLI. Open that exact root in a trusted local VS Code workspace. This client supports local macOS/POSIX initially; remote and virtual workspaces are unsupported.
 

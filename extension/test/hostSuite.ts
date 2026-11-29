@@ -17,7 +17,7 @@ export async function run(): Promise<void> {
   assert.ok(commands.includes('codetrace.refresh'));
   assert.ok(commands.includes('codetrace.reconnect'));
   assert.ok(!commands.includes('codetrace.restart'), 'stdio restart command is retired');
-  assert.ok(!commands.includes('codetrace.review'), 'review jobs remain planned');
+  assert.ok(!commands.includes('codetrace.review'), 'editor review controls arrive in 4B');
   assert.ok(vscode.workspace.isTrusted);
   const result = await vscode.commands.executeCommand<EditorInspection>('codetrace.refresh');
   assert.ok(result);

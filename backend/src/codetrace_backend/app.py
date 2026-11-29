@@ -17,7 +17,9 @@ from .boundary import RequestBoundary, error_response
 from .config import Settings
 from .dashboard import mount_dashboard
 from .errors import ServiceError
+from .jobs_store import JobStore
 from .repositories import RepositoryService, repository_router
+from .reviews import ReviewService, ReviewWorker, review_router
 from .schemas import ErrorResponse, Health, ServiceStatus, SessionCreate, SessionResult, StopResult
 from .storage import Database
 
@@ -36,20 +38,28 @@ def create_app(
     shutdown: Callable[[], None] | None = None,
     on_ready: Callable[[], None] | None = None,
     dashboard_directory: Path | None = None,
+    start_review_worker: bool = True,
 ) -> FastAPI:
     auth = AuthManager(token, settings)
     instance = instance_id or str(uuid4())
     started = time.monotonic()
     database = Database(settings.database_file)
     repositories = RepositoryService(database)
+    jobs = JobStore(database)
+    worker = ReviewWorker(jobs, repositories)
+    reviews = ReviewService(jobs, repositories, worker)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         await asyncio.to_thread(database.initialise)
-        if on_ready:
-            on_ready()
-        yield
-        auth.sessions.clear()
+        await worker.start(enabled=start_review_worker)
+        try:
+            if on_ready:
+                on_ready()
+            yield
+        finally:
+            await worker.close()
+            auth.sessions.clear()
 
     app = FastAPI(
         title="CodeTrace local API",
@@ -65,6 +75,8 @@ def create_app(
             for status in (400, 401, 403, 404, 405, 408, 409, 413, 422, 429, 500, 503)
         },
     )
+    app.state.review_worker = worker
+    app.state.review_service = reviews
 
     @app.exception_handler(ServiceError)
     async def service_error(request: Request, exc: ServiceError):
@@ -140,7 +152,12 @@ def create_app(
             service_version=__version__,
             instance_id=instance,
             uptime_seconds=max(0, int(time.monotonic() - started)),
-            capabilities=["service", "sessions", "repositories", "changes"],
+            capabilities=["service", "sessions", "repositories", "changes", "reviews", "jobs"],
+            review_worker="unavailable"
+            if worker.unavailable
+            else "running"
+            if worker.current_job
+            else "idle",
             **storage_status,
         )
 
@@ -194,6 +211,7 @@ def create_app(
         return StopResult()
 
     app.include_router(repository_router(repositories, authenticate, authenticate_write))
+    app.include_router(review_router(reviews, authenticate, authenticate_write))
     mount_dashboard(app, dashboard_directory)
     generated_schema = app.openapi
 

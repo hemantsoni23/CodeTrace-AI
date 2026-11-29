@@ -20,7 +20,7 @@ The private data directory stores an access token, process lock, discovery metad
 
 Changes/diffs are collected in memory and not retained. Root/Git identity is rechecked, symlinks and traversal are rejected, and skips/limits are disclosed. Worktree Git metadata may reside outside the source root; it is recorded separately, while source reads stay within the registered canonical root. Concurrent filesystem edits remain a limitation; these checks do not create an atomic filesystem snapshot or a sandbox.
 
-Deleting a registration removes its configuration row and clears a matching active selection. It never deletes repository files, Git state, or commits. Backups can retain older registration paths/settings until removed separately. No dependent review/index history exists yet. The [database document](database.md) defines private backups and recovery; source/diff/prompt content is not part of those database backups.
+Deleting a registration removes its configuration row, cascades its stored review jobs/findings, and clears a matching active selection. It never deletes repository files, Git state, or commits. Backups can retain older registration paths/settings until removed separately. Review metadata/findings now exist through 4A; index data does not. The [database document](database.md) defines private backups and recovery; source/diff/prompt content is not part of those database backups.
 
 Browser session IDs and CSRF secrets are held in bounded process memory, with hashed session IDs as lookup keys. Cookies are HTTP-only and SameSite=Strict, scoped to `/api/v1`, and expire after an hour by default. The cookie has no Secure flag on loopback HTTP. Sessions disappear at restart; the access token remains in its private file. Browser origin/CSRF checks and local file permissions do not protect against malware running as the same user.
 
@@ -43,3 +43,11 @@ The extension now uses authenticated loopback HTTP instead of stdio. It reads a 
 The trusted workspace must match an existing canonical registration. The extension makes no registration, shared-selection, deletion, or shutdown mutation. Reconnect/closing the editor disposes local requests and source mappings while leaving the service running. Exclusions and collection limits are shared backend settings.
 
 Source is fetched only for requested diffs and kept in read-only editor memory. Paths are revalidated locally, scopes remain separate, and stale fingerprints require refresh. Already opened VS Code documents or developer tooling can retain source independently; the extension does not promise forensic erasure. The Stage 1 no-network description is historical; current inspection uses loopback HTTP with no external service calls.
+
+## Stage 4A deterministic review jobs
+
+Source is collected transiently to capture and recheck the submitted scope fingerprint, parsed with Python AST, and never executed. The worker stores job requests/settings/paths/hashes, statuses/stages/timestamps, cancellation/retry relationships, safe errors, skips/limitations/counts, and static finding text with validated locations. PY001 findings describe the AST pattern and do not copy source excerpts. No raw source, diff, prompt, transcript, token value, or exception text is written to review storage or logs.
+
+Idempotency keys are hashed at rest and remain associated with their jobs until deletion. A submitted job can continue after its client disconnects or signs out. Queued jobs resume after restart with their original fingerprint; interrupted running work requires explicit retry. Finish-time staleness is stored as a past check, not live freshness.
+
+Removing a registration deletes its jobs/findings and clears selection, while leaving source/Git files intact. Independent backups can retain the previous review metadata and paths. Queue/job caps bound this checkpoint; more complete retention/history deletion controls follow later. No model or source-attribution adapter is enabled.

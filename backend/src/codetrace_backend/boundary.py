@@ -112,6 +112,7 @@ class RequestBoundary:
             b"cookie",
             b"x-csrf-token",
             b"content-length",
+            b"idempotency-key",
         }
         for key, value in scope["headers"]:
             key = key.lower()

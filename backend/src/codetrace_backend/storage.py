@@ -44,6 +44,35 @@ MIGRATIONS = (
             "CREATE INDEX repositories_created ON repositories(created_at, id)",
         ),
     ),
+    Migration(
+        2,
+        (
+            """CREATE TABLE jobs (
+                id TEXT PRIMARY KEY,
+                repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK(kind='review'),
+                status TEXT NOT NULL CHECK(status IN ('queued','running','completed','failed','cancelled','interrupted')),
+                stage TEXT CHECK(stage IN ('collecting_context','running_checks','validating')),
+                scope TEXT NOT NULL CHECK(scope IN ('staged','unstaged','untracked')),
+                paths_json TEXT NOT NULL, snapshot_hash TEXT NOT NULL, base_ref TEXT,
+                limits_json TEXT NOT NULL, exclusions_json TEXT NOT NULL,
+                request_hash TEXT NOT NULL, idempotency_hash TEXT UNIQUE,
+                retry_of TEXT REFERENCES jobs(id) ON DELETE SET NULL,
+                cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK(cancel_requested IN (0,1)),
+                created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+                error_code TEXT, error_message TEXT, result_json TEXT
+            )""",
+            "CREATE INDEX jobs_queue ON jobs(status, created_at, id)",
+            "CREATE INDEX jobs_repository ON jobs(repository_id, created_at, id)",
+            """CREATE TABLE findings (
+                id TEXT PRIMARY KEY,
+                job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+                fingerprint TEXT NOT NULL, payload_json TEXT NOT NULL,
+                UNIQUE(job_id, fingerprint)
+            )""",
+            "CREATE INDEX findings_job ON findings(job_id)",
+        ),
+    ),
 )
 
 
@@ -159,6 +188,11 @@ class Database:
                         git_inode, exclusions_json, limits_json, created_at, updated_at
                         FROM repositories LIMIT 1"""
                 ).fetchone()
+                if MIGRATIONS[-1].version >= 2:
+                    connection.execute(
+                        "SELECT id, status, stage, result_json FROM jobs LIMIT 1"
+                    ).fetchone()
+                    connection.execute("SELECT id, payload_json FROM findings LIMIT 1").fetchone()
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ServiceError(
                         "DATABASE_SCHEMA_ERROR", "Database relationships failed validation.", 503

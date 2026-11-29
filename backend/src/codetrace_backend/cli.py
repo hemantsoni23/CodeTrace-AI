@@ -15,6 +15,8 @@ from .config import Settings, default_data_dir
 from .errors import ServiceError
 from .files import read_token
 from .repository_cli import add_commands, execute
+from .review_cli import add_commands as add_review_commands
+from .review_cli import execute as execute_review
 from .runtime import read_runtime, service_instance
 from .storage import Database
 
@@ -98,7 +100,7 @@ def connect(args) -> tuple[LocalClient, str | None]:
 
 def stop(client: LocalClient, instance_id: str | None) -> dict:
     client.request("POST", "/api/v1/service/stop")
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         try:
             status = client.request("GET", "/api/v1/status")
@@ -131,6 +133,7 @@ def parser() -> argparse.ArgumentParser:
         "backup", parents=[common], help="Back up the database while this service is stopped"
     )
     add_commands(commands, common)
+    add_review_commands(commands, common)
     return result
 
 
@@ -157,9 +160,17 @@ def main() -> None:
             payload = stop(client, instance_id)
         elif args.command == "repositories":
             payload = execute(client, args)
+        elif args.command in {"reviews", "jobs"}:
+            payload = execute_review(client, args)
         else:
             payload = client.request("GET", "/api/v1/schema")
         print(json.dumps(payload, indent=2))
+        if (
+            args.command == "jobs"
+            and args.job_action == "wait"
+            and payload["status"] != "completed"
+        ):
+            raise SystemExit(2)
     except ServiceError as exc:
         print(f"{exc.code}: {exc.message}", file=sys.stderr)
         raise SystemExit(1) from None

@@ -1,6 +1,26 @@
 # Current status
 
-**Stages 1–3 (including 2A/2B and 3A/3B) are implemented.** Next is **4A: persistent review jobs and one deterministic AST rule**. The first end-to-end review milestone remains 4B; no review jobs, findings, model integration, indexing, feedback, or provenance are implemented in the current source tree.
+**Stages 1–3 and checkpoint 4A are implemented.** Next is **4B: dashboard/editor review controls and finding views**. Persistent deterministic reviews now work through CLI/API. The first both-client review milestone remains 4B; model integration, indexing, feedback, provenance, and evaluations remain planned.
+
+## Checkpoint 4A
+
+Backend 0.5.0/API 1/schema 2 adds durable review jobs/findings, one worker, normalized hashed-key idempotency, cooperative cancel, linked fresh-input retries, and explicit recovery. Queued work resumes with captured fingerprint preconditions; formerly running work becomes interrupted or honors persisted cancellation. Status and execution stage are separate. Findings are validated/deduplicated and committed atomically, with no partial result after failure/cancellation.
+
+PY001 warns about newly introduced bare except/pass handlers on changed after-side lines. Before/after AST comparison and scoped baseline counts are conservative heuristics; parse/bound failures, skipped/deleted-only files, no-checks outcomes, and matching limitations are visible. Completion stores finish-time staleness, not a live freshness promise. No model or source attribution is inferred.
+
+Verified locally on 29 November 2026:
+
+| Check | Result |
+| --- | --- |
+| Backend regression suite | 104 tests passed, including new rule/validation, schema-1 upgrade/rollback/backup, idempotency/claim races, cancellation precedence, shutdown/recovery, result privacy, filters/auth/CSRF, and real-service CLI review/restart workflows. |
+| Shared reader | 20 tests passed, including cooperative cancellation before another Git command. |
+| Extension regression | 13 unit/navigation tests, actual backend/cookie-client parity integration, and the actual VS Code host smoke passed against the new backend. |
+| Dashboard regression | 11 unit/component and 3 Chromium tests passed; production build passed. Removal confirmation now discloses review deletion. |
+| Contracts/setup | Shared OpenAPI types regenerated and drift check passed; locked setup installed backend 0.5.0 without new runtime dependencies; the compatible HTTP-only VSIX rebuilt successfully. |
+| Documentation/manual demo | The documented --review demo completed with exactly one PY001 finding at quantities.py:4–5. All 20 API operations match OpenAPI; 12 JSON examples validate, 20 Markdown files/links/fences check, and ten Mermaid diagrams parse. |
+| CI | Existing jobs include the expanded suites; backend lint also checks the updated demo helper. Hosted execution is not claimed. |
+
+The [4A walkthrough](stage-4a.md) shows submission, the expected quantities.py warning, poll/cancel/retry/restart semantics, and limits. The API reference now covers 20 operations, including five new review-job calls. Full source/diffs/prompts/raw exceptions are not retained; static finding text and local metadata are. Registration removal cascades its jobs/findings; backups can retain older records. Dashboard/editor review controls remain 4B and full retention/history controls remain 4C.
 
 ## Checkpoint 3B
 
@@ -84,11 +104,13 @@ Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lo
 
 ## Environment and limitations
 
-Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.4.0 with API version 1 and database schema 1. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.5.0 with API version 1 and database schema 2. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.
 - History-based rename/detached-HEAD integration fixtures remain a gap. Rename metadata and invalid UTF-8 filename display have synthetic coverage; tests/demo do not create commits.
+- Review execution currently has one narrow warning rule and CLI/API controls; no UI review controls or model are present.
+- Retained jobs are capped at 1,000; richer retention/history deletion arrives in 4C. Registration removal currently cascades reviews.
 - Registration config is fixed at creation; changing it currently requires explicit removal/re-registration. Active selection is shared state, while inspection routes always use an explicit repository ID.
 - Filesystem edits can race collection. Fingerprints identify collected input and can reject stale subsequent diff requests; they are not an atomic filesystem snapshot or proof of authorship.
 - In-flight reads may complete after metadata removal. Backup copies retain historical registration metadata until separately deleted.

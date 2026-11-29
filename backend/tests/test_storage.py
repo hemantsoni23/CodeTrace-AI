@@ -3,6 +3,7 @@ import sqlite3
 import stat
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,7 +36,7 @@ class DatabaseTests(unittest.TestCase):
         self.database.initialise()
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
         self.assertEqual(
-            self.database.status(), {"schema_version": 1, "registered_repositories": 0}
+            self.database.status(), {"schema_version": 2, "registered_repositories": 0}
         )
         with self.database.connection() as connection:
             self.assertEqual(
@@ -43,7 +44,8 @@ class DatabaseTests(unittest.TestCase):
             )
             self.assertEqual(connection.execute("PRAGMA foreign_keys").fetchone()[0], 1)
             self.assertEqual(
-                connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0], 1
+                connection.execute("SELECT count(*) FROM schema_migrations").fetchone()[0],
+                len(MIGRATIONS),
             )
 
     def test_future_schema_is_not_downgraded_or_replaced(self):
@@ -64,13 +66,13 @@ class DatabaseTests(unittest.TestCase):
             self.database.initialise()
         self.assertEqual(self.path.read_bytes(), b"not a database")
         self.path.unlink()
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             connection.execute("CREATE TABLE unrelated (value TEXT)")
         self.path.chmod(0o600)
         with self.assertRaises(ServiceError) as caught:
             self.database.initialise()
         self.assertEqual(caught.exception.code, "DATABASE_IDENTITY_ERROR")
-        with sqlite3.connect(self.path) as connection:
+        with closing(sqlite3.connect(self.path)) as connection:
             self.assertIsNotNone(
                 connection.execute(
                     "SELECT name FROM sqlite_master WHERE name='unrelated'"
@@ -81,13 +83,16 @@ class DatabaseTests(unittest.TestCase):
         self.database.initialise()
         saved = self.database.register(record(), False)
         broken = Migration(
-            2, ("ALTER TABLE repositories ADD COLUMN note TEXT", "THIS IS INVALID SQL")
+            MIGRATIONS[-1].version + 1,
+            ("ALTER TABLE repositories ADD COLUMN note TEXT", "THIS IS INVALID SQL"),
         )
         with patch("codetrace_backend.storage.MIGRATIONS", (*MIGRATIONS, broken)):
             with self.assertRaises(ServiceError):
                 self.database.initialise()
         with self.database.connection() as connection:
-            self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(
+                connection.execute("PRAGMA user_version").fetchone()[0], MIGRATIONS[-1].version
+            )
             self.assertNotIn(
                 "note", [row[1] for row in connection.execute("PRAGMA table_info(repositories)")]
             )
@@ -95,18 +100,20 @@ class DatabaseTests(unittest.TestCase):
         backups = list(self.path.parent.glob("*.bak"))
         self.assertEqual(len(backups), 1)
         self.assertEqual(stat.S_IMODE(backups[0].stat().st_mode), 0o600)
-        with sqlite3.connect(backups[0]) as connection:
+        with closing(sqlite3.connect(backups[0])) as connection:
             self.assertEqual(
                 connection.execute("SELECT id FROM repositories").fetchone()[0], saved["id"]
             )
 
     def test_successful_migration_advances_version_once(self):
         self.database.initialise()
-        migration = Migration(2, ("ALTER TABLE repositories ADD COLUMN note TEXT",))
+        migration = Migration(
+            MIGRATIONS[-1].version + 1, ("ALTER TABLE repositories ADD COLUMN note TEXT",)
+        )
         with patch("codetrace_backend.storage.MIGRATIONS", (*MIGRATIONS, migration)):
             self.database.initialise()
             self.database.initialise()
-            self.assertEqual(self.database.status()["schema_version"], 2)
+            self.assertEqual(self.database.status()["schema_version"], MIGRATIONS[-1].version + 1)
         self.assertEqual(len(list(self.path.parent.glob("*.bak"))), 1)
 
     def test_explicit_backup_can_restore_metadata_without_repository_files(self):

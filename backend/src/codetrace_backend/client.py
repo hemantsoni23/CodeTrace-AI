@@ -18,9 +18,12 @@ class LocalClient:
         payload: dict | None = None,
         timeout: float = 2,
         response_limit: int = 1024 * 1024,
+        idempotency_key: str | None = None,
     ) -> dict:
         connection = http.client.HTTPConnection("127.0.0.1", self.settings.port, timeout=timeout)
         headers = {"Authorization": f"Bearer {self._token}"} if self._token else {}
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
         try:
             if payload is None:
                 connection.request(method, path, headers=headers)
@@ -64,6 +67,12 @@ class LocalClient:
                     "SELECT_REPOSITORY_ROOT",
                     "GIT_UNAVAILABLE",
                     "GIT_TIMEOUT",
+                    "JOB_NOT_FOUND",
+                    "JOB_NOT_RETRYABLE",
+                    "IDEMPOTENCY_CONFLICT",
+                    "QUEUE_FULL",
+                    "JOB_LIMIT",
+                    "SERVICE_STOPPING",
                 }
                 raise ServiceError(
                     code if code in allowed else "API_REQUEST_FAILED",

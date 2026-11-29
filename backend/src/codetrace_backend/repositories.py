@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
@@ -135,9 +136,13 @@ class RepositoryService:
             ) from exc
 
     @classmethod
-    def open_repository(cls, record: dict) -> Repository:
+    def open_repository(
+        cls, record: dict, check_cancel: Callable[[], None] | None = None
+    ) -> Repository:
         root = cls.check_root(record)
-        repository = Repository(root, record["exclusions"], CollectionLimits(**record["limits"]))
+        repository = Repository(
+            root, record["exclusions"], CollectionLimits(**record["limits"]), check_cancel
+        )
         if git_identity(repository) != (
             record["git_dir"],
             record["git_device"],
@@ -175,11 +180,16 @@ class RepositoryService:
         return {"repository": await asyncio.to_thread(self.database.set_active, identifier)}
 
     def snapshot_sync(
-        self, identifier: str, scope: str, paths: list[str], expected_hash: str | None
+        self,
+        identifier: str,
+        scope: str,
+        paths: list[str],
+        expected_hash: str | None,
+        check_cancel: Callable[[], None] | None = None,
     ) -> dict:
         record = self.database.get(identifier)
         try:
-            repository = self.open_repository(record)
+            repository = self.open_repository(record, check_cancel)
             snapshot = repository.collect(scope, paths)
             self.check_root(record)
             if expected_hash and expected_hash != snapshot.snapshot_hash:
@@ -213,7 +223,7 @@ class RepositoryService:
                 )
                 files.append(value)
             untracked = repository.untracked()
-            self.open_repository(record)
+            self.open_repository(record, check_cancel)
             if len(untracked) == 1000:
                 limitations.append("Untracked candidates are limited to the first 1,000 paths.")
             return {
@@ -231,7 +241,12 @@ class RepositoryService:
             raise repository_error(exc) from exc
 
     async def snapshot(
-        self, identifier: str, scope: str, paths: list[str], expected_hash: str | None
+        self,
+        identifier: str,
+        scope: str,
+        paths: list[str],
+        expected_hash: str | None,
+        check_cancel: Callable[[], None] | None = None,
     ) -> dict:
         if (scope == "untracked" and not paths) or (scope != "untracked" and paths):
             raise ServiceError(
@@ -246,7 +261,9 @@ class RepositoryService:
             ) from exc
         try:
             worker = asyncio.create_task(
-                asyncio.to_thread(self.snapshot_sync, identifier, scope, paths, expected_hash)
+                asyncio.to_thread(
+                    self.snapshot_sync, identifier, scope, paths, expected_hash, check_cancel
+                )
             )
         except BaseException:
             self._inspection.release()

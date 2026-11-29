@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from uuid import uuid4
 
 import httpx2
 from repo_fixtures import git, make_repository
@@ -15,7 +16,11 @@ from codetrace_backend.client import LocalClient
 from codetrace_backend.config import Settings
 from codetrace_backend.errors import ServiceError
 from codetrace_backend.files import read_token
+from codetrace_backend.jobs_store import JobStore
+from codetrace_backend.repositories import RepositoryService
 from codetrace_backend.runtime import read_runtime
+from codetrace_backend.schemas import ReviewCreate
+from codetrace_backend.storage import Database
 
 
 def free_port():
@@ -25,6 +30,73 @@ def free_port():
 
 
 class CliIntegrationTests(unittest.TestCase):
+    def test_review_cli_finding_idempotency_restart_persistence_and_result_privacy(self):
+        process, log = self.start_server()
+        repository = make_repository(self.root / "review repo")
+        source = "def load():\n    try:\n        return 1\n    except:\n        pass\n"
+        (repository / "sample.py").write_text(source)
+        registered = self.cli("repositories", extra=("register", str(repository), "--trust"))
+        self.assertEqual(registered.returncode, 0, registered.stderr)
+        identifier = json.loads(registered.stdout)["id"]
+        submitted = self.cli(
+            "reviews", extra=("start", identifier, "--idempotency-key", "cli-review-key")
+        )
+        self.assertEqual(submitted.returncode, 0, submitted.stderr)
+        job = json.loads(submitted.stdout)
+        replay = self.cli(
+            "reviews", extra=("start", identifier, "--idempotency-key", "cli-review-key")
+        )
+        self.assertEqual(json.loads(replay.stdout)["id"], job["id"])
+        completed = self.cli("jobs", extra=("wait", job["id"], "--timeout", "5"))
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        finding = json.loads(completed.stdout)["result"]["findings"][0]
+        self.assertEqual(finding["line_start"], 4)
+        self.assertEqual((repository / "sample.py").read_text(), source)
+        self.assertEqual(git(repository, "show", ":sample.py"), b"value = 1\n")
+        self.assertEqual(self.cli("stop").returncode, 0)
+        process.wait(5)
+        self.start_server()
+        restored = self.cli("jobs", extra=("show", job["id"]))
+        self.assertEqual(json.loads(restored.stdout)["result"]["findings"][0]["id"], finding["id"])
+        self.assertEqual(
+            json.loads(self.cli("jobs", extra=("list", "--status", "completed")).stdout)["total"], 1
+        )
+        log.seek(0)
+        output = log.read()
+        self.assertNotIn(read_token(self.settings.token_file), output)
+        self.assertNotIn(source, output)
+
+    def test_real_service_recovers_seeded_running_and_queued_jobs_and_cli_wait_exit_codes(self):
+        process, _ = self.start_server()
+        repository = make_repository(self.root / "restart reviews")
+        registered = self.cli("repositories", extra=("register", str(repository), "--trust"))
+        identifier = json.loads(registered.stdout)["id"]
+        self.assertEqual(self.cli("stop").returncode, 0)
+        process.wait(5)
+        database = Database(self.settings.database_file)
+        store = JobStore(database)
+        reader = RepositoryService(database)
+        payload = ReviewCreate(repository_id=identifier).model_dump(mode="json")
+        snapshot = reader.snapshot_sync(identifier, "unstaged", [], None)
+        record = database.get(identifier)
+        running = store.create(payload, snapshot, record, None, "running")
+        store.claim()
+        queued = store.create(payload, snapshot, record, None, "queued")
+        self.start_server()
+        interrupted = self.cli("jobs", extra=("wait", running["id"], "--timeout", "1"))
+        self.assertEqual(interrupted.returncode, 2)
+        self.assertEqual(json.loads(interrupted.stdout)["status"], "interrupted")
+        completed = self.cli("jobs", extra=("wait", queued["id"], "--timeout", "5"))
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        retried = self.cli(
+            "jobs", extra=("retry", running["id"], "--idempotency-key", "retry-cli-key")
+        )
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        self.assertEqual(json.loads(retried.stdout)["retry_of"], running["id"])
+        invalid = self.cli("jobs", extra=("show", str(uuid4())))
+        self.assertEqual(invalid.returncode, 1)
+        self.assertIn("JOB_NOT_FOUND", invalid.stderr)
+
     def setUp(self):
         temporary = self.enterContext(tempfile.TemporaryDirectory(prefix="codetrace service test "))
         self.root = Path(temporary)

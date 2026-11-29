@@ -31,6 +31,7 @@ class ServiceStatus(BaseModel):
     schema_version: int
     registered_repositories: int
     model: Literal["not_configured"] = "not_configured"
+    review_worker: Literal["idle", "running", "unavailable"] = "idle"
 
 
 class SessionCreate(BaseModel):
@@ -179,3 +180,96 @@ class ChangesResponse(BaseModel):
 
 class DiffResponse(ChangesResponse):
     files: list[DiffFile]
+
+
+JobStatus = Literal["queued", "running", "completed", "failed", "cancelled", "interrupted"]
+JobStage = Literal["collecting_context", "running_checks", "validating"]
+SnapshotHash = Annotated[str, StringConstraints(pattern="^[0-9a-f]{64}$")]
+
+
+class ReviewCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    repository_id: UUID
+    scope: Literal["staged", "unstaged", "untracked"] = "unstaged"
+    paths: list[Annotated[str, StringConstraints(min_length=1, max_length=4096)]] = Field(
+        default_factory=list, max_length=20
+    )
+    snapshot_hash: SnapshotHash | None = None
+
+    @field_validator("paths")
+    @classmethod
+    def unique_paths(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("Duplicate paths")
+        return sorted(value)
+
+
+class Finding(BaseModel):
+    id: UUID
+    fingerprint: SnapshotHash
+    rule_id: Literal["PY001"] = "PY001"
+    rule_version: Literal[1] = 1
+    category: Literal["correctness"] = "correctness"
+    severity: Literal["warning"] = "warning"
+    title: str
+    description: str
+    path: str
+    side: Literal["after"] = "after"
+    line_start: int = Field(ge=1)
+    line_end: int = Field(ge=1)
+    snapshot_hash: SnapshotHash
+    location_status: Literal["validated"] = "validated"
+    evidence: str
+    suggested_action: str
+    source_attribution: Literal["unknown"] = "unknown"
+
+
+class ReviewSkip(BaseModel):
+    path: str
+    reason: str
+
+
+class ReviewResult(BaseModel):
+    provider: Literal["deterministic"] = "deterministic"
+    rule_ids: list[Literal["PY001"]] = Field(default_factory=lambda: ["PY001"])
+    summary: str
+    files_considered: int
+    files_analyzed: int
+    checks_run: int
+    skipped: list[ReviewSkip]
+    limitations: list[str]
+    stale_at_completion: bool | None = None
+    stale_checked_at: datetime | None = None
+    findings: list[Finding] = Field(default_factory=list)
+
+
+class JobSummary(BaseModel):
+    id: UUID
+    repository_id: UUID
+    kind: Literal["review"] = "review"
+    status: JobStatus
+    stage: JobStage | None
+    scope: Literal["staged", "unstaged", "untracked"]
+    paths: list[str]
+    snapshot_hash: SnapshotHash
+    base_ref: str | None
+    limits: RepositoryLimits
+    exclusions: list[str]
+    retry_of: UUID | None
+    cancel_requested: bool
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    error_code: str | None
+    error_message: str | None
+
+
+class ReviewJob(JobSummary):
+    result: ReviewResult | None
+
+
+class JobPage(BaseModel):
+    items: list[JobSummary]
+    total: int
+    limit: int
+    offset: int

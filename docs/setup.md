@@ -12,13 +12,13 @@ Start with `backend/.venv/bin/codetrace-server start`; this runs in the foregrou
 
 Defaults: port `8765`; on macOS, `~/Library/Application Support/CodeTrace`; on other supported POSIX systems, `$XDG_STATE_HOME/codetrace` or `~/.local/state/codetrace`. The directory must be user-owned with mode 0700; an existing directory with broader permissions is rejected, not silently changed. `access.token`, `service.json`, `service.lock`, `codetrace.sqlite3`, and backup files are private 0600 files.
 
-The first successful start creates a token and initialises the private SQLite database before readiness. Discovery metadata identifies the running port/instance, not an authentication secret. Reusing a data directory starts with the same token and fresh browser sessions, while registrations/selection persist. `stop` requests authenticated shutdown and never signals a stored PID. A crash releases the operating-system lock; explicit restart replaces stale discovery. Conflicts and unavailable services produce actionable CLI error codes.
+The first successful start creates a token and initialises the private SQLite database before readiness. Discovery metadata identifies the running port/instance, not an authentication secret. Reusing a data directory starts with the same token and fresh browser sessions, while registrations/selection and completed review jobs/findings persist. `stop` requests authenticated shutdown and never signals a stored PID. A crash releases the operating-system lock; explicit restart replaces stale discovery. Conflicts and unavailable services produce actionable CLI error codes.
 
 The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkthrough](stage-2b.md) covers registering, inspecting, switching, backing up, and removing repositories. The [API reference](api.md) documents all implemented requests and responses, including the dashboard cookie/CSRF flow.
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing 2A data directory, stop the previous process before upgrading, rerun setup, and restart. Its first 2B start adds schema 1 without deleting the access token. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.5.0 uses schema 2. An existing schema-1 registry gets a private pre-migration backup before jobs/findings are added; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -50,3 +50,9 @@ Use **CodeTrace: Reconnect to Backend** after a service restart or settings chan
 The editor follows its selected workspace's repository ID and does not modify the dashboard's shared active selection. Both clients see the same fingerprint for unchanged scope inputs. Stale diffs require refresh; failures show actionable connection/permission/version/registration guidance in the view and CodeTrace output channel. The client has a 30-second request deadline and a 4 MiB response limit; redirects and environment proxy handling are not used.
 
 Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.2.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
+
+## Deterministic review CLI
+
+After backend setup/start and explicit registration, use `codetrace-server reviews start REPOSITORY_ID --scope unstaged`, then `jobs wait JOB_ID`, `jobs show JOB_ID`, or `jobs list`. All commands use the same `--data-dir` discovery/token mechanism. `jobs cancel` is cooperative; `jobs retry` creates a linked fresh-input job for a failed/cancelled/interrupted parent. See the [4A walkthrough](stage-4a.md) for a synthetic PY001 demo and exit-code/restart checks.
+
+The worker is part of the explicitly started backend, with one review active across repositories. No separate queue, model, account, or repository test execution is needed. Dashboard/editor review controls follow in 4B; existing change inspection remains available. Registration removal now also deletes its stored jobs/findings, as disclosed by the dashboard confirmation.

@@ -12,6 +12,15 @@ from support import SyntheticRepository
 
 
 class RepositoryTests(unittest.TestCase):
+    def test_cooperative_cancellation_stops_before_another_git_command(self):
+        def cancelled():
+            raise RuntimeError("cancelled inspection")
+        self.repository.check_cancel = cancelled
+        with patch("codetrace.repository.subprocess.run") as process:
+            with self.assertRaisesRegex(RuntimeError, "cancelled inspection"):
+                self.repository.collect("unstaged")
+        process.assert_not_called()
+
     def setUp(self):
         self.fixture = SyntheticRepository()
         self.addCleanup(self.fixture.close)

@@ -1,6 +1,6 @@
 # Local database operations
 
-The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 stores repository registrations and the shared active selection. Source, diffs, prompts, jobs, and findings are not stored by checkpoint 2B.
+The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Current schema **2** adds persistent review jobs and findings. Full source, diffs, prompts, raw exception text, and token values are not stored.
 
 ## Schema and migration contract
 
@@ -10,13 +10,13 @@ The backend initialises `codetrace.sqlite3` in its configured private data direc
 - Startup checks SQLite integrity, migration records, required tables/columns, and foreign-key relationships. Corrupt files are preserved for deliberate recovery; no silent nonpersistent fallback exists.
 - Connections enable foreign keys and secure-delete. Mutations use bounded transactions; each operation closes its own connection. The private database is created with mode 0600 inside a user-owned 0700 directory.
 
-The registry stores a canonical root, display name, root/Git filesystem identity, exclusions/limits, and metadata timestamps. The selected repository references its registry row through a foreign key with `ON DELETE SET NULL`. Deletion removes only that registration/configuration and clears a matching selection. No repository files or Git data are deleted. Future job/history/index tables must introduce their own tested retention/deletion rules.
+The registry stores a canonical root, display name, root/Git filesystem identity, exclusions/limits, and metadata timestamps. The selected repository references its registry row through a foreign key with `ON DELETE SET NULL`. Deletion removes that registration/configuration, clears a matching selection, and cascades its jobs/findings. No repository files or Git data are deleted. Backup copies retain older metadata until removed separately.
 
 Root and Git metadata identity are checked again when reading. A missing/replaced directory stays listed as metadata but cannot be inspected until restored or explicitly re-registered. Git worktree metadata can legitimately be outside the worktree; its resolved identity is recorded, while source reads remain confined to the registered root.
 
 ## Upgrade from 2A
 
-Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first 2B start creates schema 1. The access token remains valid. Browser sessions are recreated after restart.
+Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 2. The access token remains valid. Browser sessions are recreated after restart.
 
 ```sh
 backend/.venv/bin/codetrace-server stop --data-dir /tmp/codetrace-stage2a
@@ -26,6 +26,16 @@ backend/.venv/bin/codetrace-server start --data-dir /tmp/codetrace-stage2a
 
 If no service is running, skip the stop command. Do not delete private state as an upgrade shortcut.
 
+## Upgrade from schema 1
+
+Stop the old service, run the locked backend setup, and restart with the same private data directory. The 0.5.0 service creates a private `.v1.<identifier>.bak` before adding `jobs` and `findings` in one transaction. Registrations, settings, active selection, and the access token are preserved. Schema records become `[1, 2]`. A failed migration rolls back and retains its safety backup; an older schema-1 binary rejects a schema-2 database rather than downgrading it.
+
+`jobs` stores a review request's repository/scope/paths, limits/exclusions, fingerprint/base reference, lifecycle stages/status, timestamps, hashed idempotency key and request identity, retry parent, cancellation flag, safe errors, and result summary/limitations/counts. `findings` stores UUIDs, fingerprints, static explanatory text, paths, validated ranges, and unknown source attribution. Full file contents and diffs are transient only. Findings are atomically committed with completion; cancelled/failed/interrupted work stores no partial result.
+
+Foreign keys cascade repository → jobs → findings. Retry parent references use `ON DELETE SET NULL`. The queue and repository indexes support bounded lookup; one claim transaction permits one running review across repositories. Queue/storage caps are 100 pending and 1,000 retained jobs. Operational listing/cancel/retry exists in 4A; richer retention and per-run/history deletion controls follow in 4C.
+
+Startup changes running reviews to interrupted (or cancelled when cancellation was already requested). Queued work resumes and rechecks its captured fingerprint. Completed jobs/findings retain IDs across restart. Graceful stop waits for cooperative checkpoints and preserves queued work. Removing a registration can discard results from an in-flight worker; its final transaction never recreates deleted rows.
+
 ## Manual backup
 
 Stop the service first, then run:
@@ -34,7 +44,7 @@ Stop the service first, then run:
 backend/.venv/bin/codetrace-server backup --data-dir /tmp/codetrace-stage2b
 ```
 
-The command takes the same process lock used by startup; it refuses to run against that data directory while the CLI-managed service is active. It uses SQLite's backup API and prints only the resulting file path. Backups are named `codetrace.sqlite3.v<version>.<identifier>.bak`, created with mode 0600, and retained until the owner removes them. They include registration paths and settings, not access-token contents. There is no backup HTTP endpoint.
+The command takes the same process lock used by startup; it refuses to run against that data directory while the CLI-managed service is active. It uses SQLite's backup API and prints only the resulting file path. Backups are named `codetrace.sqlite3.v<version>.<identifier>.bak`, created with mode 0600, and retained until the owner removes them. Schema-2 backups include registration paths/settings and review metadata/findings, not access-token contents or full source. There is no backup HTTP endpoint.
 
 Automatic pre-migration backups use the same method and stay available after a migration failure. A failed backup aborts migration rather than upgrading without the safety copy. Keeping backups on the same disk protects against a bad migration, not disk failure; additional copies are the owner's responsibility.
 
@@ -42,7 +52,7 @@ Automatic pre-migration backups use the same method and stay available after a m
 
 There are no automatic destructive down-migrations. Stop the service and keep the current database plus any journal/WAL sidecars before recovery. Use a known-good backup with the compatible CodeTrace code version, preserve private file/directory permissions, and restore only the database file while the service is stopped. Do not copy one live SQLite main file over another; the provided backup command produces a consistent standalone copy.
 
-A practical recovery sequence is: stop, make an independent copy of the current state, identify the backup/schema version, restore that backup as `codetrace.sqlite3`, verify mode 0600, and start a compatible build. Startup revalidates schema and root identities. Restoring a backup also restores its older registrations/active selection; it does not restore repository files or credentials. A failed integrity/identity check requires deliberate investigation rather than deleting the failed database.
+A practical recovery sequence is: stop, make an independent copy of the current state, identify the backup/schema version, restore that backup as `codetrace.sqlite3`, verify mode 0600, and start a compatible build. Startup revalidates schema and root identities. Restoring a schema-2 backup also restores its older registrations/selection and review records; a v1 backup predates reviews. It does not restore repository files or credentials. A failed integrity/identity check requires deliberate investigation rather than deleting the failed database.
 
 Secure-delete does not erase independent backups, filesystem snapshots, or editor caches. Registration removal leaves backup copies intact. Delete those copies separately when their data should no longer be retained.
 

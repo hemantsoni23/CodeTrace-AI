@@ -1,6 +1,6 @@
 # Checkpoint 3A: dashboard change inspection
 
-This checkpoint adds the browser repository/change workflow. The backend is version 0.4.0; API version 1 and database schema 1 are unchanged. The editor HTTP migration is now implemented in [3B](stage-3b.md); review jobs remain planned.
+This checkpoint adds the browser repository/change workflow. The backend is version 0.4.0; API version 1 and database schema 1 are unchanged. The editor HTTP migration is implemented in [3B](stage-3b.md), and [4A](stage-4a.md) now adds CLI/API review jobs. Version/schema values here describe the original 3A checkpoint.
 
 ## Start and connect
 
@@ -71,7 +71,7 @@ For frontend editing, use `npm --prefix dashboard run watch` and refresh the bac
 
 Include `dashboard/` source/configuration/lockfile/generated API types, the backend asset-serving changes/tests/version lock, setup/schema scripts, CI, and documentation. Generated browser dependencies, builds, reports, private state, and planning/agent files stay ignored. No service data or source snapshots belong in the commit.
 
-Limits: Python saved-source inspection only, no live filesystem polling, no review jobs/findings/model/index/provenance, and no review jobs are available. **Refresh repositories** reloads shared selection after another client changes it. Settings changes require explicit removal/re-registration. Source is rendered as escaped text and held in browser memory; developer tooling or the browser itself may retain data independently.
+This dashboard checkpoint provides saved Python change inspection, with no live filesystem polling or review UI. CLI/API reviews now exist in 4A; dashboard/editor review controls follow in 4B. Models/index/provenance remain planned. **Refresh repositories** reloads shared selection after another client changes it. Settings changes require explicit removal/re-registration. Source is rendered as escaped text and held in browser memory; developer tooling or the browser itself may retain data independently.
 
 Suggested commit: `feat: add same-origin repository and changes dashboard`.
 

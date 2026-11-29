@@ -1,6 +1,6 @@
 # Architecture
 
-The browser dashboard, VS Code extension, and CLI now use one shared local backend. The backend owns authentication, trusted repository registrations, persistence, and bounded Git snapshots. Review jobs and AI analysis remain planned.
+The browser dashboard, VS Code extension, and CLI now use one shared local backend. The backend owns authentication, trusted repository registrations, persistence, and bounded Git snapshots. Checkpoint 4A adds persistent CLI/API review jobs and one deterministic rule; review UI and AI analysis remain planned.
 
 ## Shared inspection clients
 
@@ -28,7 +28,7 @@ External diff drivers, text conversion, filesystem monitors, hooks, and lazy obj
 
 `backend/` contains a FastAPI/Uvicorn application and CLI with a locked environment. It exposes service/session control and registered-repository APIs. SQLite migrations run before readiness and store canonical roots, filesystem/Git identity, exclusions/limits, timestamps, and shared selection. The API rejects unregistered IDs and revalidates root/metadata identity for inspection. Registration is an explicit trust grant; deleting it clears only metadata and a matching active selection.
 
-The backend imports the existing `engine/` package through a locked local path dependency. It does not maintain another Git/diff implementation. Metadata endpoints omit source; diff endpoints return bounded ephemeral snapshots and can require a previous fingerprint. One read worker slot is retained until actual work completes, including after client cancellation. No review worker, model, or persisted source snapshot exists yet.
+The backend imports the existing `engine/` package through a locked local path dependency. It does not maintain another Git/diff implementation. Metadata endpoints omit source; diff endpoints return bounded ephemeral snapshots and can require a previous fingerprint. One read worker slot is retained until actual work completes, including after client cancellation. The backend now has one review worker and metadata/findings storage through 4A; no model or persisted source snapshot exists.
 
 ```mermaid
 flowchart LR
@@ -75,7 +75,33 @@ Canonical workspace matching scans paginated registrations and requires the exac
 
 Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
 
-`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The backend remains 0.4.0/API 1/schema 1; the HTTP extension is 0.2.0. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension remains 0.2.0/API 1; backend 4A is 0.5.0 with database schema 2. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+
+## Current implementation: 4A review jobs
+
+The service initialises schema 2, recovers lifecycle state, and starts one owned review worker before publishing readiness. API submission first captures a bounded scope fingerprint, then commits a queued job with normalized request metadata and optional hashed idempotency key. No raw source enters SQLite. A claim transaction permits one running review across repositories.
+
+```mermaid
+flowchart TD
+    Submit["Submit scoped review"] --> Queue["Persist queued metadata"]
+    Queue --> Claim["Claim running job"]
+    Claim --> Collect["collecting_context: recollect expected fingerprint"]
+    Collect --> Check["running_checks: PY001 before/after AST"]
+    Check --> Validate["validating: paths, ranges, AST and deduplication"]
+    Validate --> Recheck["Recheck finish-time staleness"]
+    Recheck --> Commit["Atomically persist completed result and findings"]
+    Collect -->|Inputs changed or collection fails| Failed["Failed: no partial findings"]
+    Check -->|Cancellation checkpoint| Cancelled["Cancelled or interrupted: no partial findings"]
+    Validate -->|Invalid evidence| Failed
+```
+
+Lifecycle status is independent of execution stage. Queued cancellation is immediate; running cancellation is recorded durably and signalled cooperatively between Git commands/files and during AST traversal. Final persistence checks cancellation under the same write transaction, so an accepted pending cancellation wins over completion. Graceful shutdown waits for owned work, interrupts active execution, and preserves queued jobs. Startup resumes queued jobs with preconditions and marks running jobs interrupted (or cancelled when already requested). Explicit retry creates a new linked job from fresh saved inputs.
+
+PY001 finds a bare handler with a pass-only body on changed after-side lines, compares baseline counts within named scopes, and independently validates location/AST evidence before deduplicating findings. Parse/bound failures, unsupported/deleted-only files, no-checks cases, and rule limitations are disclosed. The rule is a warning heuristic; moves/renames/replacements can be missed or misclassified. Attribution remains unknown and no model is involved.
+
+Results store stable IDs, static explanatory text, paths/line ranges, analyzed fingerprints, settings/counts/skips/limitations, timestamps and safe errors. Completion records a final freshness check; later changes require another comparison. Removing a registration cascades jobs/findings and never recreates deleted records from an in-flight worker. Backups retain prior metadata. The worker is bounded at 100 pending jobs, 1,000 retained jobs, and 100 findings/job; repository limits and post-parse AST traversal bounds also apply.
+
+Five new authenticated operations and the CLI expose submit/list/detail/cancel/retry. Existing clients still inspect changes; 4B adds their review controls and finding views. See the [4A walkthrough](stage-4a.md), [API reference](api.md), and [job decision](decisions/0004-review-jobs.md).
 
 ## Target shared platform
 
@@ -97,11 +123,11 @@ flowchart LR
     Adapter["Opt-in provenance adapter"] -. recorded evidence .-> API
 ```
 
-The target diagram includes the implemented API/registry/dashboard/editor and planned review components. One explicitly started backend serves both clients. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery will be persisted.
+The target diagram includes the implemented API/registry/dashboard/editor, review-job worker, and PY001 check, plus planned richer context/model/review UI components. One explicitly started backend serves both clients. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery will be persisted.
 
 The backend binds to `127.0.0.1` on a configurable port. A restrictive local token file authenticates non-browser requests. The dashboard is served from the same origin and exchanges the entered token for an HTTP-only, same-site cookie; state-changing requests require origin checks and CSRF protection. Tokens never belong in URLs, logs, or browser storage. Unauthenticated health exposes minimal readiness only; detailed health is authenticated. No wildcard CORS or arbitrary unregistered review paths are accepted.
 
-SQLite currently holds registrations and active selection. Future migrations add jobs/reviews/findings, feedback, retention settings, file/symbol index metadata, provenance evidence, and evaluation datasets/runs. Canonical roots stay local; source references use repository-relative paths. Full source, diffs, prompts, and transcripts are not retained by default. Future finding excerpts and metadata still require disclosure and deletion controls.
+SQLite currently holds registrations, active selection, review jobs, and deterministic findings. Future migrations add feedback, retention settings, file/symbol index metadata, provenance evidence, and evaluation datasets/runs. Canonical roots stay local; source references use repository-relative paths. Full source, diffs, prompts, and transcripts are not retained by default. Future finding excerpts and metadata still require disclosure and deletion controls.
 
 The dashboard will cover repository management, scoped diffs, jobs/findings, history/comparison, provenance, evaluation, and settings/data. Clients use the same typed contract and backend validation; neither reproduces review or attribution business logic. Indexing is incremental and bounded; related code is labelled as candidate context with selection reasons. A first review must not require whole-repository indexing.
 
@@ -110,7 +136,7 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 1. **2A–2B complete:** the backend, CLI, API/authentication, migrations, and repository registry exist. The backend reuses the engine package.
 2. **3A complete:** `dashboard/` provides the same-origin authentication/repository/change workflow.
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
-4. **4A–4B:** add persistent review jobs and the first deterministic finding visible from both clients. This completes the new first end-to-end milestone.
+4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B next:** display/control those reviews in both clients to complete the first end-to-end review milestone.
 
 Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented; review/evaluation functionality remains planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
 

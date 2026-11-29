@@ -1,6 +1,6 @@
 # Checkpoint 3B: shared API in VS Code
 
-Dashboard, VS Code, and CLI now use one local backend and registry. The extension is version 0.2.0; backend 0.4.0, API 1, and database schema 1 remain unchanged. No review jobs or AI findings are implemented yet.
+Dashboard, VS Code, and CLI now use one local backend and registry. The extension is version 0.2.0; backend 0.4.0, API 1, and database schema 1 remain unchanged. These versions describe the 3B checkpoint. [4A](stage-4a.md) now adds backend 0.5.0/schema-2 CLI/API reviews; editor review controls and AI findings remain planned.
 
 ## Start a demo
 
@@ -80,7 +80,7 @@ CODETRACE_VSCODE_EXECUTABLE='/Applications/Visual Studio Code.app/Contents/MacOS
 
 The package has no `engine/` directory, Python entry point, or credential. Test-owned service processes are cleaned up by the harness; application clients never manage backend lifecycle.
 
-Both browser and editor types come from `contracts/api.d.ts`. Run `npm --prefix dashboard run api:generate` after an intentional backend contract change, then `npm --prefix dashboard run api:check`. No new HTTP operations were needed for 3B.
+Both browser and editor types come from `contracts/api.d.ts`. Run `npm --prefix dashboard run api:generate` after an intentional backend contract change, then `npm --prefix dashboard run api:check`. No new HTTP operations were needed for 3B; the subsequent 4A review-job operations are documented in the API reference.
 
 ## Result and handoff
 

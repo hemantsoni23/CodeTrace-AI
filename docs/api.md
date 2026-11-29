@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **3B**, including addresses, authentication, request bodies, query parameters, responses, and errors. The dashboard and editor reuse the 15 existing API operations; 3B adds no routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **4A**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 20 API operations: the shared inspection/session foundation plus five review-job operations. Review controls are currently available through CLI/API; dashboard/editor review UI follows in 4B. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **3B**, 
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.4.0` |
+| Service version | `0.5.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -86,6 +86,11 @@ All paths below are relative to `http://127.0.0.1:8765` unless the port is overr
 | DELETE | `/api/v1/repositories/{repository_id}` | 204 | Remove registration metadata only. |
 | GET | `/api/v1/repositories/{repository_id}/changes` | 200 | Scoped change metadata, without source. |
 | GET | `/api/v1/repositories/{repository_id}/diff` | 200 | Bounded source snapshots and diff/hunks. |
+| POST | `/api/v1/reviews` | 202 | Capture a scope and persist a queued deterministic review. |
+| GET | `/api/v1/jobs` | 200 | Paginated job metadata, optionally filtered. |
+| GET | `/api/v1/jobs/{job_id}` | 200 | Detailed job and any completed findings. |
+| POST | `/api/v1/jobs/{job_id}/cancel` | 200 | Request cooperative cancellation. |
+| POST | `/api/v1/jobs/{job_id}/retry` | 202 | Submit a linked retry with fresh saved inputs. |
 
 Within `/api/v1`, only health is public. Session creation/inspection use their special browser proofs; other endpoints require bearer or session authentication. Every `{repository_id}` is a UUID returned by registration; invalid UUID syntax produces 422. Read requests have no JSON body. Mutations without a documented body require no body.
 
@@ -126,18 +131,19 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.4.0",
+  "service_version": "0.5.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
-  "capabilities": ["service", "sessions", "repositories", "changes"],
+  "capabilities": ["service", "sessions", "repositories", "changes", "reviews", "jobs"],
   "database": "ready",
-  "schema_version": 1,
+  "schema_version": 2,
   "registered_repositories": 1,
-  "model": "not_configured"
+  "model": "not_configured",
+  "review_worker": "idle"
 }
 ```
 
-Database failures return a safe 503 error. Uptime and instance ID change on restart. Public health remains deliberately minimal.
+Database failures return a safe 503 error. `review_worker` is `idle`, `running`, or `unavailable`; worker failure is disclosed in authenticated status while public health remains HTTP readiness. Uptime and instance ID change on restart. Public health remains deliberately minimal.
 
 ### GET /api/v1/schema
 
@@ -157,7 +163,7 @@ Authenticated mutation; no body. A cookie client needs Origin plus CSRF; a beare
 curl --fail-with-body --request POST --header @"$api_auth_file" "$api_base/service/stop"
 ```
 
-Response, **200**: `{"status":"stopping"}`. The service requests shutdown after sending the acknowledgement. In-flight read-only inspection may finish during process cleanup. The CLI `stop` command also waits for the listener to close; the HTTP acknowledgement itself is not a promise that the process has already exited. Embedded instances without a shutdown callback return 409 `SHUTDOWN_UNAVAILABLE`.
+Response, **200**: `{"status":"stopping"}`. The service requests shutdown after sending the acknowledgement. It signals active review work at a cooperative boundary, marks it interrupted unless user cancellation already won, and preserves queued work. The CLI waits up to 30 seconds for the listener to close. In-flight read-only inspection may finish during process cleanup. The CLI `stop` command also waits for the listener to close; the HTTP acknowledgement itself is not a promise that the process has already exited. Embedded instances without a shutdown callback return 409 `SHUTDOWN_UNAVAILABLE`.
 
 ## Browser session endpoints
 
@@ -435,15 +441,15 @@ Error responses use an appropriate HTTP status and this stable envelope:
 
 Limits: 64 KiB request body with a five-second receive deadline; one Uvicorn worker, concurrency limit 64, incomplete-header limit 16 KiB. Registration defaults: 20 Python files, 512 KiB per file, 200 KiB combined old/new source. Up to 1,000 changed entries are accepted per scope; larger Git metadata/output is rejected. Untracked candidates are listed up to 1,000 with a visible limit notice. Encoded change/diff responses are capped at 4 MiB; skipped content is disclosed rather than silently presented as analysed.
 
-Git commands have a 15-second timeout. Missing local objects in a partial clone are not fetched automatically; inspection may fail or skip files until those objects are available locally. CLI service/schema requests use a two-second socket timeout and 1 MiB response limit; repository Git operations use 30 seconds and change/diff responses permit 4 MiB. A client timeout does not guarantee that server-side registration or a read was cancelled: list registrations after an ambiguous registration timeout. Read workers retain their slot until completion even if their caller disconnects.
+Git commands have a 15-second timeout. Missing local objects in a partial clone are not fetched automatically; inspection may fail or skip files until those objects are available locally. CLI service/schema requests use a two-second socket timeout and 1 MiB response limit; repository/review submission and retry operations use 30 seconds; change/diff/job responses permit 4 MiB. A client timeout does not guarantee that server-side registration or a read was cancelled: list registrations after an ambiguous registration timeout. Read workers retain their slot until completion even if their caller disconnects.
 
 ## Persistence, backup, and scope
 
-Registrations, canonical paths/filesystem identities, display names, exclusions/limits, and the shared active selection persist in private SQLite state. No source files, diffs, or prompts are stored by this checkpoint. The database and automatic/manual backups can contain local paths; protect and delete those copies deliberately.
+Registrations, canonical paths/filesystem identities, display names, exclusions/limits, and the shared active selection persist in private SQLite state. Jobs/findings are now stored as metadata/static finding text; full source files, diffs, prompts, and raw exceptions are not retained. The database and automatic/manual backups can contain local paths; protect and delete those copies deliberately.
 
 There is no backup HTTP endpoint. With the service stopped, `codetrace-server backup --data-dir <directory>` creates a private consistent SQLite backup. See [database operations](database.md) for migrations and recovery. Removing a registration never deletes its on-disk repository; removing service state/backups is separate local administration.
 
-Review jobs, findings, feedback, models, provenance, and evaluation endpoints are not implemented yet. The dashboard and HTTP extension are implemented through 3B; both inspect the same explicitly registered repository IDs and snapshot fingerprints.
+Review-job submission/status/cancel/retry and persisted deterministic findings are implemented in 4A. Feedback, models, provenance, evaluation, and dashboard/editor review controls are not implemented yet. Both existing inspection clients still use the same repository IDs and snapshot fingerprints.
 
 ## Editor client behaviour (3B)
 
@@ -452,3 +458,158 @@ The extension uses existing GET operations only: health/version, detailed status
 Configure `codetrace.serviceUrl` with the exact origin and `codetrace.tokenFile` with the absolute credential-file path. Requests have a 30-second deadline and a 4 MiB response cap, do not follow redirects, and do not use environment proxies. The client verifies API 1 with repository/change capabilities, rejects a changed service instance until explicit reconnect, and sends the metadata fingerprint as `snapshot_hash` when opening tracked source. Untracked source is selected through the existing repeated `path` parameter.
 
 Client-side diagnostics such as `INVALID_SERVICE_URL`, `TOKEN_FILE_UNAVAILABLE`, `API_VERSION_UNSUPPORTED`, `REPOSITORY_NOT_REGISTERED`, `SERVICE_RESTARTED`, `WORKSPACE_CHANGED`, `REQUEST_TIMEOUT`, and `INVALID_API_RESPONSE` are local extension errors, not additional HTTP endpoints/statuses. Backend error messages are mapped to safe client guidance rather than echoed with arbitrary response text. See the [3B walkthrough](stage-3b.md) for connection and recovery checks.
+
+## Review-job endpoints (4A)
+
+All addresses use the same configured loopback origin and existing authentication. Submission, cancel, and retry are authenticated mutations: cookie clients need expected Origin plus `X-CSRF-Token`; bearer clients can omit Origin. `{job_id}` is a UUID returned by submission. Status and stage are separate. Full source is collected transiently, never included in the job payload or retained in job storage.
+
+### POST /api/v1/reviews
+
+**Address:** `http://127.0.0.1:8765/api/v1/reviews`.
+
+Body:
+
+```json
+{
+  "repository_id": "11111111-1111-4111-8111-111111111111",
+  "scope": "unstaged",
+  "paths": [],
+  "snapshot_hash": null
+}
+```
+
+| Field/header | Contract |
+| --- | --- |
+| `repository_id` | Required registered UUID; the canonical root/identity is revalidated. |
+| `scope` | `staged`, `unstaged` (default), or `untracked`. A combined scope is unsupported. |
+| `paths` | Default `[]`; 1–20 distinct relative paths are required only for untracked. Each path is 1–4096 characters; total request body limit still applies. Paths are normalized by sorting for idempotency comparison. |
+| `snapshot_hash` | Optional/null 64-character lowercase hexadecimal fingerprint. If supplied and no longer current, submission returns 409 rather than creating a job. Otherwise the backend captures the current fingerprint. |
+| `Idempotency-Key` | Optional header, 8–128 ASCII letters/digits/underscore/hyphen. Duplicate headers are rejected. The key is not authentication proof. |
+
+Unknown body fields, unsupported providers, invalid UUIDs/hashes, and duplicate paths return 422. Invalid scope/path selection returns 400; a missing registration returns 404; changed identity, stale inputs, or occupied reader can return 409. Queue/storage caps return 409 `QUEUE_FULL`/`JOB_LIMIT`. Submission during shutdown returns 503 `SERVICE_STOPPING`. No model is involved; the provider is deterministic with rule PY001.
+
+```sh
+curl --fail-with-body --request POST --header @"$api_auth_file" \
+  --header 'Content-Type: application/json' --header 'Idempotency-Key: demo-review-001' \
+  --data '{"repository_id":"11111111-1111-4111-8111-111111111111","scope":"unstaged"}' \
+  "$api_base/reviews"
+```
+
+Replace the illustrative UUID with a real registration. Success is **202**, with the detailed job shape below and usually `status: "queued"`, `stage: null`, `result: null`. The queued row is committed before dispatch; work may advance before a response is read. A disconnected client does not cancel a persisted job.
+
+Keys are hashed in SQLite and bound to the normalized request body plus any retry parent. Reusing the same key/body returns the original job ID and original fingerprint, including after disk changes or service restart. A different body returns 409 `IDEMPOTENCY_CONFLICT`. Use a new key for a new review. Keys live as long as their jobs; registration/history deletion removes that replay record. Without a key, repeated submissions create separate jobs. The CLI supplies a fresh key unless one is explicitly provided.
+
+### GET /api/v1/jobs
+
+**Address:** `http://127.0.0.1:8765/api/v1/jobs`. Authenticated read; no body.
+
+| Query | Contract |
+| --- | --- |
+| `limit` | Default 20; 1–50. |
+| `offset` | Default 0; 0–100000. |
+| `repository_id` | Optional UUID filter; an unknown UUID returns an empty page. |
+| `status` | Optional `queued`, `running`, `completed`, `failed`, `cancelled`, or `interrupted`. |
+
+```sh
+curl --fail-with-body --header @"$api_auth_file" "$api_base/jobs?status=completed&limit=10"
+```
+
+Success is **200**: `{"items":[<job metadata>],"total":1,"limit":10,"offset":0}`. Order is newest `created_at`, then ID, descending. Items omit `result`; request the individual job to retrieve findings. Invalid filters/limits return 422; encoded pages over 4 MiB return 413 `RESPONSE_TOO_LARGE` with guidance to reduce page size. This is operational job listing; richer review history/retention controls follow later.
+
+### GET /api/v1/jobs/{job_id}
+
+**Address:** `http://127.0.0.1:8765/api/v1/jobs/{job_id}`. Authenticated read; no body/query. Missing IDs return 404 `JOB_NOT_FOUND`; malformed UUIDs return 422.
+
+```sh
+job_id='<returned job UUID>'
+curl --fail-with-body --header @"$api_auth_file" "$api_base/jobs/$job_id"
+```
+
+Success **200**, representative completed shape:
+
+```json
+{
+  "id": "22222222-2222-4222-8222-222222222222",
+  "repository_id": "11111111-1111-4111-8111-111111111111",
+  "kind": "review",
+  "status": "completed",
+  "stage": null,
+  "scope": "unstaged",
+  "paths": [],
+  "snapshot_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "base_ref": null,
+  "limits": {"max_files": 20, "max_file_bytes": 524288, "max_context_bytes": 204800},
+  "exclusions": [],
+  "retry_of": null,
+  "cancel_requested": false,
+  "created_at": "2026-11-29T06:00:00+00:00",
+  "started_at": "2026-11-29T06:00:00+00:00",
+  "finished_at": "2026-11-29T06:00:01+00:00",
+  "error_code": null,
+  "error_message": null,
+  "result": {
+    "provider": "deterministic",
+    "rule_ids": ["PY001"],
+    "summary": "1 warning(s) from PY001; review the evidence.",
+    "files_considered": 1,
+    "files_analyzed": 1,
+    "checks_run": 1,
+    "skipped": [],
+    "limitations": ["PY001 is a narrow review warning, not proof of a runtime bug."],
+    "stale_at_completion": false,
+    "stale_checked_at": "2026-11-29T06:00:01+00:00",
+    "findings": [{
+      "id": "33333333-3333-4333-8333-333333333333",
+      "fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "rule_id": "PY001",
+      "rule_version": 1,
+      "category": "correctness",
+      "severity": "warning",
+      "title": "New bare exception handler silently ignores errors",
+      "description": "A changed bare handler only passes. Review whether suppression is intentional.",
+      "path": "quantities.py",
+      "side": "after",
+      "line_start": 4,
+      "line_end": 5,
+      "snapshot_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "location_status": "validated",
+      "evidence": "AST pattern: bare except handler with a single pass statement on changed after-side lines. Source text is not retained.",
+      "suggested_action": "Catch specific expected exceptions and handle or re-raise them; document any intentional suppression.",
+      "source_attribution": "unknown"
+    }]
+  }
+}
+```
+
+`started_at`/`finished_at` are null until applicable. Queued/running jobs and unsuccessful terminal jobs have `result: null`; failed/interrupted jobs expose safe `error_code`/`error_message`. While running, `stage` is `collecting_context`, `running_checks`, or `validating`; terminal/queued stages are null. Cancellation can remain requested while a running Git command reaches a checkpoint. Results/findings are committed atomically; failures/cancellation retain no partial findings.
+
+`checks_run` counts files on which PY001 ran after valid before/after parsing, not the number of bugs or exception handlers. Skips include unsupported/excluded/deleted-only input, parse/bounds failures, and a reached finding cap. A completed job with zero checks explicitly says **No checks ran for this snapshot**. Zero findings means **No findings from the checks that ran**, not a safety guarantee.
+
+`stale_at_completion` is true/false for the finish-time fingerprint recheck, or null if it was unavailable. It is not live freshness after completion. To compare later, request current metadata for the same repository/scope/paths and compare its hash. Findings reference the analyzed after-side snapshot, with validated paths/ranges and static explanatory text; source attribution stays unknown. PY001 uses conservative scoped baseline counts, so moves/renames/replacements may be missed or misclassified.
+
+### POST /api/v1/jobs/{job_id}/cancel
+
+**Address:** `http://127.0.0.1:8765/api/v1/jobs/{job_id}/cancel`. Authenticated mutation; no body.
+
+```sh
+curl --fail-with-body --request POST --header @"$api_auth_file" "$api_base/jobs/$job_id/cancel"
+```
+
+Success is **200** with the detailed job. Queued work becomes `cancelled` immediately with `cancel_requested: true`. Running work records the request and checks it between Git commands/files and during AST traversal; an active Git command can take its existing timeout. The final transaction makes an accepted pending cancellation win over completion. Terminal jobs are returned unchanged; cancelling a completed review does not erase its results. Repeated cancellation is idempotent. Missing/invalid IDs return 404/422.
+
+### POST /api/v1/jobs/{job_id}/retry
+
+**Address:** `http://127.0.0.1:8765/api/v1/jobs/{job_id}/retry`. Authenticated mutation; no body. Optional `Idempotency-Key` follows submission's constraints and replay rules.
+
+```sh
+curl --fail-with-body --request POST --header @"$api_auth_file" \
+  --header 'Idempotency-Key: retry-review-001' "$api_base/jobs/$job_id/retry"
+```
+
+Success is **202** with a new job ID and `retry_of` set to the parent. Only failed/cancelled/interrupted parents are eligible; others return 409 `JOB_NOT_RETRYABLE`. Retry captures **fresh saved inputs** using the parent's repository, scope, and untracked paths; it preserves the parent and does not silently claim to re-run identical bytes. Registration, identity, reader, queue, storage, and idempotency errors match submission. Missing/invalid IDs return 404/422.
+
+### Recovery, bounds, and deletion
+
+One worker handles reviews across repositories. At restart, queued jobs resume with their captured fingerprint; formerly running jobs become `interrupted`, or `cancelled` if user cancellation was persisted. Graceful stop interrupts active work and preserves queued work. Completed findings survive restart with their IDs unchanged. No abandoned running job is silently retried.
+
+Caps: 100 queued/running jobs, 1,000 retained jobs, 100 findings/job, and 50,000 visited AST nodes per parsed side, in addition to repository/request/response limits. Parsing itself is not OS-resource-isolated. Review storage contains scope/paths/settings/hashes, stage/status/timestamps, safe errors, static finding metadata, and skips/limitations, not full source or diffs. Removing a registration cascades its jobs/findings and clears its active selection; files remain. Backups can retain old metadata until separately removed. Richer retention/deletion controls arrive later.

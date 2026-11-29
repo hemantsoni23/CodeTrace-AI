@@ -2,13 +2,57 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** a browser dashboard, the VS Code change inspector, and a local backend/CLI with authenticated repository registration, private SQLite metadata, scoped change/diff APIs, and backup. Dashboard, VS Code, and CLI use the same local API and repository registry. Review jobs, indexing, and AI review are planned.
+**Available now:** a browser dashboard, the VS Code change inspector, and a local backend/CLI with authenticated repository registration, private SQLite metadata, scoped change/diff APIs, and backup. Dashboard, VS Code, and CLI use the same local API and repository registry. The backend/CLI now run persistent deterministic review jobs with one Python AST rule. Review controls in both interfaces, indexing, and AI review are planned.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
+## Try deterministic review
+
+Checkpoint 4A adds the first automated check, **PY001**, for a newly introduced bare `except: pass` in changed Python code. It runs locally without a model and produces a persisted warning with a validated after-side location. The review flow is currently CLI/API; dashboard and editor review controls come in 4B.
+
+```sh
+sh scripts/setup-backend.sh
+python3 scripts/create-demo.py /tmp/codetrace-stage4a-demo --review
+backend/.venv/bin/codetrace-server start --data-dir /tmp/codetrace-stage4a
+```
+
+In a second terminal, register the demo, then submit and inspect a job using the returned UUIDs:
+
+```sh
+backend/.venv/bin/codetrace-server repositories register /tmp/codetrace-stage4a-demo --trust --name ReviewDemo --data-dir /tmp/codetrace-stage4a
+repo_id='<returned repository UUID>'
+backend/.venv/bin/codetrace-server reviews start "$repo_id" --scope unstaged --idempotency-key demo-review-001 --data-dir /tmp/codetrace-stage4a
+job_id='<returned job UUID>'
+backend/.venv/bin/codetrace-server jobs wait "$job_id" --data-dir /tmp/codetrace-stage4a
+```
+
+Expect a PY001 warning at `quantities.py:4–5`. Results include scope/fingerprint, validated evidence locations, skips/parse failures, counts/limitations, and finish-time staleness. No findings means only that these checks found none; no-checks cases are explicit. Source attribution remains unknown. The [4A walkthrough](docs/stage-4a.md) includes copyable commands, cancellation/retry, restart, and expected outcomes.
+
+```mermaid
+sequenceDiagram
+    participant CLI
+    participant API as Local API
+    participant DB as SQLite jobs and findings
+    participant Worker as One review worker
+    participant Reader as Bounded Git reader
+    CLI->>API: Submit scope and optional idempotency key
+    API->>Reader: Capture saved-input fingerprint
+    API->>DB: Commit queued job metadata
+    API-->>CLI: 202 and stable job ID
+    Worker->>DB: Claim running job
+    Worker->>Reader: Recollect with fingerprint precondition
+    Worker->>Worker: Run PY001 and validate locations
+    Worker->>Reader: Recheck finish-time staleness
+    Worker->>DB: Commit result and findings atomically
+    CLI->>API: Poll job detail
+    API-->>CLI: Status, findings, skips, and limitations
+```
+
+Queued work survives restart; running work becomes interrupted and requires explicit retry. Cancellation is cooperative. Full source/diffs are not stored; job metadata and static finding text/locations are. Removing a registration cascades its reviews. Backend 0.5.0 upgrades schema 1 to 2 with a private pre-migration backup; stop the old service before setup/restart. See [database operations](docs/database.md).
+
 ## Architecture roadmap
 
-The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API; jobs, review, and indexing remain planned.
+The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs and one deterministic review rule are implemented through CLI/API; richer context, AI, and review UI remain planned.
 
 ```mermaid
 flowchart LR
@@ -82,7 +126,7 @@ backend/.venv/bin/codetrace-server health --data-dir /tmp/codetrace-stage2b
 backend/.venv/bin/codetrace-server schema --data-dir /tmp/codetrace-stage2b
 ```
 
-The CLI reads the private token file automatically. Detailed health shows a ready schema-1 database, registration count, and unconfigured model. `health --public` returns minimal readiness. The [API reference](docs/api.md) includes all endpoint addresses, request bodies, query fields, responses, authentication, errors, and curl examples; the authenticated OpenAPI schema can be imported into a local API tool.
+The CLI reads the private token file automatically. Detailed health shows a ready schema-2 database, registration count, and unconfigured model. `health --public` returns minimal readiness. The [API reference](docs/api.md) includes all endpoint addresses, request bodies, query fields, responses, authentication, errors, and curl examples; the authenticated OpenAPI schema can be imported into a local API tool.
 
 Create and register a synthetic repository without making a commit:
 
@@ -101,7 +145,7 @@ backend/.venv/bin/codetrace-server repositories diff "$repo_id" --scope staged -
 backend/.venv/bin/codetrace-server repositories diff "$repo_id" --scope untracked --path 'new helper.py' --data-dir /tmp/codetrace-stage2b
 ```
 
-`repositories select` switches the shared active selection; `repositories remove` deletes registration metadata without deleting repository files. Stop with `codetrace-server stop` before using `codetrace-server backup`. See the [2B walkthrough](docs/stage-2b.md) for the full restart/removal test and [database operations](docs/database.md) for recovery.
+`repositories select` switches the shared active selection; `repositories remove` deletes the registration and its stored review jobs/findings without deleting repository files. Stop with `codetrace-server stop` before using `codetrace-server backup`. See the [2B walkthrough](docs/stage-2b.md) for the full restart/removal test and [database operations](docs/database.md) for recovery.
 
 ```mermaid
 sequenceDiagram
@@ -195,8 +239,8 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | --- | --- | --- |
 | 1 | Workspace and saved-change inspection | Implemented; its stdio transport is superseded by 3B. |
 | 2 | Authenticated local backend, migrations, repository API, CLI start/health | 2A and 2B implemented and verified locally. |
-| 3 | Dashboard changes workflow and extension migration to the shared API | 3A and 3B implemented and verified locally; next is 4A review-job foundation. |
-| 4 | Persistent review jobs, offline findings, shared history and feedback | Planned; the first end-to-end platform milestone finishes at 4B. |
+| 3 | Dashboard changes workflow and extension migration to the shared API | 3A and 3B implemented and verified locally; review integration follows in 4B. |
+| 4 | Persistent review jobs, offline findings, shared history and feedback | 4A backend/CLI and PY001 implemented; next: 4B review UI. The first both-client review milestone finishes at 4B. |
 | 5 | Optional validated local-model review | Planned. |
 | 6 | Incremental indexing and explainable related-context retrieval | Planned. |
 | 7 | Source evidence, opt-in provenance adapter, and run comparison | Planned. |
