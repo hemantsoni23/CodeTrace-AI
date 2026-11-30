@@ -2,7 +2,7 @@
   "name": "codetrace-local-review",
   "displayName": "CodeTrace",
   "description": "Review saved Python changes through one local backend with persisted findings and validated evidence.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "codetrace-local",
   "license": "MIT",
   "engines": {
@@ -132,6 +132,11 @@
       {
         "command": "codetrace.configureRetention",
         "title": "CodeTrace: Configure Global Review Retention"
+      },
+      {
+        "command": "codetrace.reviewModel",
+        "title": "CodeTrace: Start Local-Model Review",
+        "icon": "$(sparkle)"
       }
     ],
     "viewsContainers": {
@@ -226,6 +231,10 @@
         },
         {
           "command": "codetrace.configureRetention",
+          "when": "view == codetrace.reviews"
+        },
+        {
+          "command": "codetrace.reviewModel",
           "when": "view == codetrace.reviews"
         }
       ],

@@ -43,7 +43,7 @@ class ReviewApiTests(unittest.TestCase):
                 raise RuntimeError("Test did not release worker")
             return analyze(snapshot, cancel)
 
-        with patch("codetrace_backend.reviews.analyze", side_effect=slow):
+        with patch("codetrace_backend.providers.analyze", side_effect=slow):
             future = self.client.portal.start_task_soon(self.worker.process_one)
             try:
                 self.assertTrue(started.wait(2))
@@ -151,7 +151,7 @@ class ReviewApiTests(unittest.TestCase):
             (self.repo / "sample.py").write_text("value = 0\n")
             return result
 
-        with patch("codetrace_backend.reviews.analyze", side_effect=modify):
+        with patch("codetrace_backend.providers.analyze", side_effect=modify):
             self.process()
         result = self.get(job["id"])["result"]
         self.assertTrue(result["stale_at_completion"])
@@ -183,7 +183,7 @@ class ReviewApiTests(unittest.TestCase):
                 raise RuntimeError("Test did not release worker")
             return analyze(snapshot, cancel)
 
-        with patch("codetrace_backend.reviews.analyze", side_effect=slow):
+        with patch("codetrace_backend.providers.analyze", side_effect=slow):
             future = self.client.portal.start_task_soon(self.worker.process_one)
             try:
                 self.assertTrue(started.wait(2))
@@ -223,7 +223,7 @@ class ReviewApiTests(unittest.TestCase):
                 raw["candidates"][0]["line_end"] = 999
                 return raw
 
-            with patch("codetrace_backend.reviews.analyze", side_effect=bad):
+            with patch("codetrace_backend.providers.analyze", side_effect=bad):
                 self.process()
             response = self.get(job["id"])
             self.assertEqual(response["status"], "failed")

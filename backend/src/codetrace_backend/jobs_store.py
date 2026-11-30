@@ -26,6 +26,11 @@ class JobStore:
         value = dict(row)
         for field in ("paths", "limits", "exclusions"):
             value[field] = json.loads(value.pop(f"{field}_json"))
+        value["local_model"] = json.loads(value.pop("provider_options_json", None) or "null")
+        value.setdefault("provider", "deterministic")
+        provider_stage = value.pop("provider_stage", None)
+        if value["status"] == "running" and provider_stage:
+            value["stage"] = provider_stage
         encoded = value.pop("result_json")
         value["result"] = json.loads(encoded) if encoded else None
         value["cancel_requested"] = bool(value["cancel_requested"])
@@ -120,8 +125,8 @@ class JobStore:
             connection.execute(
                 """INSERT INTO jobs (id, repository_id, kind, status, scope, paths_json,
                    snapshot_hash, base_ref, limits_json, exclusions_json, request_hash,
-                   idempotency_hash, retry_of, created_at)
-                   VALUES (?, ?, 'review', 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   idempotency_hash, retry_of, created_at, provider, provider_options_json)
+                   VALUES (?, ?, 'review', 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     identifier,
                     payload["repository_id"],
@@ -135,6 +140,8 @@ class JobStore:
                     fingerprint(key) if key else None,
                     retry_of,
                     now(),
+                    payload.get("provider", "deterministic"),
+                    json.dumps(payload["local_model"]) if payload.get("local_model") else None,
                 ),
             )
             connection.commit()
@@ -188,7 +195,7 @@ class JobStore:
         with self.database.connection() as connection:
             connection.execute(
                 """UPDATE jobs SET status=CASE WHEN cancel_requested=1 THEN 'cancelled' ELSE 'interrupted' END,
-                   stage=NULL, finished_at=?, error_code=CASE WHEN cancel_requested=1 THEN NULL ELSE 'SERVICE_RESTARTED' END,
+                   stage=NULL, provider_stage=NULL, finished_at=?, error_code=CASE WHEN cancel_requested=1 THEN NULL ELSE 'SERVICE_RESTARTED' END,
                    error_message=CASE WHEN cancel_requested=1 THEN NULL ELSE 'Execution was interrupted by service restart. Retry explicitly.' END
                    WHERE status='running'""",
                 (now(),),
@@ -219,7 +226,12 @@ class JobStore:
     def stage(self, identifier: str, stage: str) -> None:
         with self.database.connection() as connection:
             connection.execute(
-                "UPDATE jobs SET stage=? WHERE id=? AND status='running'", (stage, identifier)
+                "UPDATE jobs SET stage=?, provider_stage=? WHERE id=? AND status='running'",
+                (
+                    "running_checks" if stage == "waiting_for_model" else stage,
+                    "waiting_for_model" if stage == "waiting_for_model" else None,
+                    identifier,
+                ),
             )
 
     def cancel(self, identifier: str) -> dict:
@@ -263,7 +275,7 @@ class JobStore:
                 else None
             )
             connection.execute(
-                """UPDATE jobs SET status=?, stage=NULL, finished_at=?, error_code=?, error_message=?, result_json=? WHERE id=?""",
+                """UPDATE jobs SET status=?, stage=NULL, provider_stage=NULL, finished_at=?, error_code=?, error_message=?, result_json=? WHERE id=?""",
                 (
                     status,
                     now(),

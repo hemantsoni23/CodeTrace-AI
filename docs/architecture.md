@@ -1,6 +1,6 @@
 # Architecture
 
-The browser dashboard, VS Code extension, and CLI now use one shared local backend. The backend owns authentication, trusted repository registrations, persistence, and bounded Git snapshots. Checkpoints 4A–4B add persistent jobs, one deterministic rule, and shared review controls/evidence in both clients; AI analysis remains planned.
+The browser dashboard, VS Code extension, and CLI now use one shared local backend. The backend owns authentication, trusted repository registrations, persistence, and bounded Git snapshots. Checkpoints 4A–4B add persistent jobs, one deterministic rule, and shared review controls/evidence in both clients; Stage 5 adds the optional local-model provider, all-client configuration and an initial real-model sample.
 
 ## Shared inspection clients
 
@@ -75,11 +75,11 @@ Canonical workspace matching scans paginated registrations and requires the exac
 
 Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
 
-`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.4.0/API 1; backend 0.6.0 uses database schema 3. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.5.0/API 1; backend 0.7.0 uses database schema 4. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
 
 ## Current implementation: 4A review jobs
 
-The current service initialises schema 3, recovers lifecycle state, and starts one owned review worker before publishing readiness. API submission first captures a bounded scope fingerprint, then commits a queued job with normalized request metadata and optional hashed idempotency key. No raw source enters SQLite. A claim transaction permits one running review across repositories.
+The current service initialises schema 4, recovers lifecycle state, and starts one owned review worker before publishing readiness. API submission first captures a bounded scope fingerprint, then commits a queued job with normalized request metadata and optional hashed idempotency key. No raw source enters SQLite. A claim transaction permits one running review across repositories.
 
 ```mermaid
 flowchart TD
@@ -115,6 +115,12 @@ Schema 3 adds separate explicit finding ratings and a global opt-in retention po
 
 The review worker prunes terminal history at startup and approximately every minute between jobs; manual pruning shares the implementation. SQLite transactions/foreign keys cascade findings/feedback, clear submission keys and detach retry parents without touching source or registrations. No source snapshot persistence or client database is added. See the [decision](decisions/0006-history-retention.md) and [walkthrough](stage-4c.md).
 
+## Current implementation: Stage 5 optional provider
+
+The worker selects a typed deterministic/local-model provider from persisted job configuration. Model mode builds bounded numbered changed-line context, checks exact runtime/installed-model metadata, requests schema-constrained non-streaming chat, and independently validates every candidate's supplied after-side location. One invalid-output retry shares the original deadline; no other provider is substituted. Cancellation closes the async HTTP wait. FixtureProvider is internal to tests and labels its results as fixture.
+
+HTTPX2 is promoted from the existing lock's test dependencies to runtime use, with environment proxies/redirects disabled and response limits. Source remains ephemeral except text the model may quote in validated findings. Schema 4 adds provider/options/stage-overlay columns without rebuilding tables. CLI/API submission/readiness, explicit dashboard/native model selection and compatible result readers are implemented. Readiness sends no source; source enters the runtime only in a submitted model job. Client configuration changes invalidate prior checks. The [5B walkthrough](stage-5b.md) and [sample report](model-verification.md) document the complete flow. See the [decision](decisions/0007-local-model-provider.md) and [walkthrough](stage-5a.md).
+
 ## Target shared platform
 
 ```mermaid
@@ -148,7 +154,7 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 1. **2A–2B complete:** the backend, CLI, API/authentication, migrations, and repository registry exist. The backend reuses the engine package.
 2. **3A complete:** `dashboard/` provides the same-origin authentication/repository/change workflow.
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
-4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A next:** optional local-model provider contract/integration.
+4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A next:** incremental indexing.
 
 Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented; history comparison/evaluation/model functionality remains planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
 

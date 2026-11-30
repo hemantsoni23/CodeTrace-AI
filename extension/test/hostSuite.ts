@@ -5,6 +5,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { Inspection } from '../src/backendClient';
 import { browserHeaders, jsonRequest } from './backendFixture';
+import { modelFixture } from './modelFixture';
 import { ChangeItem, HunkItem } from '../src/views';
 
 type EditorInspection = Inspection & { generation: number };
@@ -18,6 +19,7 @@ export async function run(): Promise<void> {
   assert.ok(commands.includes('codetrace.reconnect'));
   assert.ok(!commands.includes('codetrace.restart'), 'stdio restart command is retired');
   assert.ok(commands.includes('codetrace.review'));
+  assert.ok(commands.includes('codetrace.reviewModel'));
   assert.ok(vscode.workspace.isTrusted);
   const result = await vscode.commands.executeCommand<EditorInspection>('codetrace.refresh');
   assert.ok(result);
@@ -90,6 +92,29 @@ export async function run(): Promise<void> {
   const editorStarted = await vscode.commands.executeCommand<import('../src/apiTypes').ReviewJob>('codetrace.review', 'unstaged');
   assert.ok(editorStarted);
   assert.equal((await jsonRequest(address, `/api/v1/jobs/${editorStarted.id}`, 'GET', headers)).body.id, editorStarted.id);
+  const runtime = process.env.CODETRACE_REAL_MODEL_ORIGIN
+    ? { origin: process.env.CODETRACE_REAL_MODEL_ORIGIN, model: 'qwen2.5-coder:7b', close: async () => {} }
+    : await modelFixture();
+  try {
+    const submitted = await jsonRequest(address, '/api/v1/reviews', 'POST', headers, { repository_id: result.repository.id, provider: 'local_model', local_model: { runtime_url: runtime.origin, model: runtime.model, local_only: true } });
+    assert.equal(submitted.status, 202);
+    let modelJob = submitted.body;
+    const deadline = Date.now() + (process.env.CODETRACE_REAL_MODEL_ORIGIN ? 120000 : 5000);
+    while (['queued', 'running'].includes(modelJob.status) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      modelJob = (await jsonRequest(address, `/api/v1/jobs/${modelJob.id}`, 'GET', headers)).body;
+    }
+    assert.equal(modelJob.status, 'completed');
+    const opened = await vscode.commands.executeCommand<import('../src/apiTypes').ReviewJob>('codetrace.openReview', modelJob.id);
+    assert.equal(opened?.result?.provider, 'local_model');
+    assert.ok(vscode.window.activeTextEditor?.document.getText().includes(`Model: ${runtime.model}`));
+    const modelFinding = opened!.result!.findings![0];
+    assert.equal(modelFinding.rule_id, 'LLM001');
+    await vscode.commands.executeCommand('codetrace.openFinding', modelFinding.id);
+    assert.equal(vscode.window.activeTextEditor?.document.getText(), reviewSource);
+    assert.equal(vscode.window.activeTextEditor?.selection.start.line, modelFinding.line_start - 1);
+    console.log(`Model reader verified: ${runtime.model}, ${opened!.result!.latency_ms}ms, ${modelFinding.id}`);
+  } finally { await runtime.close(); }
   await writeFile(path.join(root, 'sample.py'), 'value = 2\n');
   const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   assert.equal(execFileSync('git', ['show', ':sample.py'], { cwd: root, encoding: 'utf8', env: gitEnv }), 'value = 1\n');

@@ -103,6 +103,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/local-model/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect Provider */
+        post: operations["inspect_provider_api_v1_providers_local_model_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repositories": {
         parameters: {
             query?: never;
@@ -494,9 +511,9 @@ export interface components {
             /**
              * Rule Id
              * @default PY001
-             * @constant
+             * @enum {string}
              */
-            rule_id: "PY001";
+            rule_id: "PY001" | "LLM001";
             /**
              * Rule Version
              * @default 1
@@ -506,15 +523,15 @@ export interface components {
             /**
              * Category
              * @default correctness
-             * @constant
+             * @enum {string}
              */
-            category: "correctness";
+            category: "correctness" | "security" | "performance" | "maintainability";
             /**
              * Severity
              * @default warning
-             * @constant
+             * @enum {string}
              */
-            severity: "warning";
+            severity: "warning" | "info";
             /** Title */
             title: string;
             /** Description */
@@ -607,6 +624,15 @@ export interface components {
             /** New Count */
             new_count: number;
         };
+        /** InstalledModel */
+        InstalledModel: {
+            /** Name */
+            name: string;
+            /** Digest */
+            digest: string;
+            /** Size Bytes */
+            size_bytes: number;
+        };
         /** JobFeedback */
         JobFeedback: {
             /**
@@ -631,6 +657,13 @@ export interface components {
         /** JobSummary */
         JobSummary: {
             /**
+             * Provider
+             * @default deterministic
+             * @enum {string}
+             */
+            provider: "deterministic" | "local_model";
+            local_model?: components["schemas"]["LocalModelOptions"] | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -652,7 +685,7 @@ export interface components {
              */
             status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
             /** Stage */
-            stage: ("collecting_context" | "running_checks" | "validating") | null;
+            stage: ("collecting_context" | "running_checks" | "waiting_for_model" | "validating") | null;
             /**
              * Scope
              * @enum {string}
@@ -684,6 +717,53 @@ export interface components {
             error_code: string | null;
             /** Error Message */
             error_message: string | null;
+        };
+        /** LocalModelOptions */
+        LocalModelOptions: {
+            /**
+             * Runtime Url
+             * @default http://127.0.0.1:11434
+             */
+            runtime_url: string;
+            /**
+             * Local Only
+             * @constant
+             */
+            local_only: true;
+            /** Model */
+            model: string;
+            /**
+             * Timeout Seconds
+             * @default 90
+             */
+            timeout_seconds: number;
+            /**
+             * Max Context Bytes
+             * @default 8192
+             */
+            max_context_bytes: number;
+        };
+        /** ProviderReadiness */
+        ProviderReadiness: {
+            /**
+             * Provider
+             * @default local_model
+             * @enum {string}
+             */
+            provider: "deterministic" | "local_model" | "fixture";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "model_not_selected" | "model_missing";
+            /** Runtime Url */
+            runtime_url?: string | null;
+            /** Runtime Version */
+            runtime_version?: string | null;
+            /** Selected Model */
+            selected_model?: string | null;
+            /** Models */
+            models?: components["schemas"]["InstalledModel"][];
         };
         /** RepositoryCreate */
         RepositoryCreate: {
@@ -824,9 +904,23 @@ export interface components {
             paths?: string[];
             /** Snapshot Hash */
             snapshot_hash?: string | null;
+            /**
+             * Provider
+             * @default deterministic
+             * @enum {string}
+             */
+            provider: "deterministic" | "local_model";
+            local_model?: components["schemas"]["LocalModelOptions"] | null;
         };
         /** ReviewJob */
         ReviewJob: {
+            /**
+             * Provider
+             * @default deterministic
+             * @enum {string}
+             */
+            provider: "deterministic" | "local_model";
+            local_model?: components["schemas"]["LocalModelOptions"] | null;
             /**
              * Id
              * Format: uuid
@@ -849,7 +943,7 @@ export interface components {
              */
             status: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
             /** Stage */
-            stage: ("collecting_context" | "running_checks" | "validating") | null;
+            stage: ("collecting_context" | "running_checks" | "waiting_for_model" | "validating") | null;
             /**
              * Scope
              * @enum {string}
@@ -888,11 +982,42 @@ export interface components {
             /**
              * Provider
              * @default deterministic
-             * @constant
+             * @enum {string}
              */
-            provider: "deterministic";
+            provider: "deterministic" | "local_model" | "fixture";
+            /** Model */
+            model?: string | null;
+            /** Model Digest */
+            model_digest?: string | null;
+            /** Runtime Version */
+            runtime_version?: string | null;
+            /**
+             * Context Scope
+             * @default deterministic_ast
+             * @enum {string}
+             */
+            context_scope: "deterministic_ast" | "changed_lines";
+            /**
+             * Context Bytes
+             * @default 0
+             */
+            context_bytes: number;
+            /**
+             * Attempts
+             * @default 0
+             */
+            attempts: number;
+            /**
+             * Latency Ms
+             * @default 0
+             */
+            latency_ms: number;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
             /** Rule Ids */
-            rule_ids?: "PY001"[];
+            rule_ids?: ("PY001" | "LLM001")[];
             /** Summary */
             summary: string;
             /** Files Considered */
@@ -918,6 +1043,21 @@ export interface components {
             path: string;
             /** Reason */
             reason: string;
+        };
+        /** RuntimeProbe */
+        RuntimeProbe: {
+            /**
+             * Runtime Url
+             * @default http://127.0.0.1:11434
+             */
+            runtime_url: string;
+            /**
+             * Local Only
+             * @constant
+             */
+            local_only: true;
+            /** Model */
+            model?: string | null;
         };
         /** ServiceStatus */
         ServiceStatus: {
@@ -1783,6 +1923,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StopResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    inspect_provider_api_v1_providers_local_model_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuntimeProbe"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderReadiness"];
                 };
             };
             /** @description Bad Request */

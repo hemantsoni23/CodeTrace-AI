@@ -72,7 +72,7 @@ export function ChangesView({ api, repository, onError, onRemove, onReview }: {
     </div>
     <p className="scope-description">{description}</p>
     {onReview && <button className="primary" disabled={loading || stale || !changes || (scope === 'untracked' && (!selectedFile || !!selectedFile.skip_reason || diffLoading))}
-      onClick={() => onReview({ repository_id: repository.id, scope, paths: scope === 'untracked' ? [selectedPath!] : [], snapshot_hash: scope === 'untracked' ? diff!.snapshot_hash : changes!.snapshot_hash })}>
+      onClick={() => onReview({ provider: 'deterministic', repository_id: repository.id, scope, paths: scope === 'untracked' ? [selectedPath!] : [], snapshot_hash: scope === 'untracked' ? diff!.snapshot_hash : changes!.snapshot_hash })}>
       Review {scope === 'untracked' ? 'selected untracked file' : `${scope} snapshot`}</button>}
     {error && <div className="notice error" role="alert">{error}</div>}
     {stale && <div className="notice warning" role="alert">Saved scope changed. Refresh changes before opening another diff.</div>}

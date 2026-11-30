@@ -36,7 +36,7 @@ class DatabaseTests(unittest.TestCase):
         self.database.initialise()
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
         self.assertEqual(
-            self.database.status(), {"schema_version": 3, "registered_repositories": 0}
+            self.database.status(), {"schema_version": 4, "registered_repositories": 0}
         )
         with self.database.connection() as connection:
             self.assertEqual(

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ApiClient, ApiError, errorText, type DiffFile, type Finding, type JobSummary, type Repository, type ReviewCreate, type ReviewJob, type Scope } from './api';
+import { ApiClient, ApiError, errorText, type LocalModelOptions, type DiffFile, type Finding, type JobSummary, type Repository, type ReviewCreate, type ReviewJob, type Scope } from './api';
+import { ModelControls } from './ModelControls';
 import { FindingCards } from './FindingCards';
 import { HistoryData } from './HistoryData';
 import { DiffViewer } from './DiffViewer';
@@ -10,6 +11,8 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
   onDeleted?: () => void; onOpenJob: (id: string) => void; onError: (error: unknown) => void;
 }) {
   const initial = draft?.repository_id === repository.id ? draft : null;
+  const [provider, setProvider] = useState<'deterministic' | 'local_model'>('deterministic');
+  const [modelOptions, setModelOptions] = useState<LocalModelOptions | null>(null);
   const [scope, setScope] = useState<Scope>(initial?.scope ?? 'unstaged');
   const [paths, setPaths] = useState<string[]>(initial?.paths ?? []);
   const [expectedHash, setExpectedHash] = useState<string | null>(initial?.snapshot_hash ?? null);
@@ -88,7 +91,8 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
 
   async function start(event: FormEvent) {
     event.preventDefault();
-    const payload: ReviewCreate = { repository_id: repository.id, scope, paths: scope === 'untracked' ? [...paths].sort() : [], snapshot_hash: expectedHash };
+    const payload: ReviewCreate = { provider, ...(provider === 'local_model' ? { local_model: modelOptions } : {}), repository_id: repository.id, scope, paths: scope === 'untracked' ? [...paths].sort() : [], snapshot_hash: expectedHash };
+    if (provider === 'local_model' && !modelOptions) return;
     const body = JSON.stringify(payload);
     if (!attempt.current || attempt.current.body !== body) attempt.current = { body, key: crypto.randomUUID() };
     const controller = new AbortController(); actions.current = controller;
@@ -131,9 +135,13 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
   }
 
   return <section className="reviews-workspace" aria-labelledby="reviews-heading">
-    <p className="eyebrow">Deterministic review</p><h1 id="reviews-heading">{repository.name}</h1><p className="repo-root">{repository.root}</p>
+    <p className="eyebrow">Saved-change review</p><h1 id="reviews-heading">{repository.name}</h1><p className="repo-root">{repository.root}</p>
     <form className="panel review-form" onSubmit={start}>
-      <div><h2>Review saved changes</h2><p>PY001 checks newly introduced bare <code>except: pass</code> handlers. No model or repository code is executed.</p></div>
+      <div><h2>Review saved changes</h2><p>Choose the offline PY001 check or explicitly selected local-model suggestions. Repository code is never executed.</p></div>
+      <label>Review provider<select value={provider} disabled={busy} onChange={event => { setProvider(event.target.value as typeof provider); setModelOptions(null); attempt.current = null; }}>
+        <option value="deterministic">Deterministic · offline PY001</option><option value="local_model">Local model · explicit installed model</option>
+      </select></label>
+      {provider === 'local_model' && <ModelControls api={api} onOptions={setModelOptions} onError={onError} disabled={busy} />}
       <label>Review scope<select value={scope} disabled={busy} onChange={event => selectScope(event.target.value as Scope)}>
         <option value="unstaged">Unstaged · index to saved files</option><option value="staged">Staged · HEAD to index</option><option value="untracked">Explicit untracked files</option>
       </select></label>
@@ -143,7 +151,7 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
         {!candidates.length && <p className="muted">No untracked candidates loaded.</p>}
       </fieldset>}
       {expectedHash && <p className="snapshot-meta">Using inspected snapshot {expectedHash.slice(0, 12)}. <button type="button" className="quiet" disabled={busy} onClick={() => { setExpectedHash(null); attempt.current = null; }}>Use current saved inputs</button></p>}
-      <button className="primary" disabled={busy || (scope === 'untracked' && !paths.length)}>{busy ? 'Submitting action…' : 'Start deterministic review'}</button>
+      <button className="primary" disabled={busy || (scope === 'untracked' && !paths.length) || (provider === 'local_model' && !modelOptions)}>{busy ? 'Submitting action…' : provider === 'local_model' ? 'Start local-model review' : 'Start deterministic review'}</button>
       <p className="footnote">Staged and unstaged are separate reviews. Unsaved buffers are excluded. Jobs continue if you leave this page.</p>
     </form>
     {actionError && <p role="alert" className="notice error">{actionError} If a submission response was lost, refresh recent reviews before starting another.</p>}
@@ -192,8 +200,9 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
           {job.error_code && <p role="alert" className="notice error">{job.error_code}: {job.error_message}</p>}
           {job.result && <>
             <p className="review-summary">{job.result.summary}</p>
-            <p className="muted">{job.result.files_analyzed} / {job.result.files_considered} files checked · {job.result.checks_run} checks · {(job.result.findings ?? []).length} warnings</p>
+            <p className="muted">{job.result.files_analyzed} / {job.result.files_considered} files checked · {job.result.checks_run} checks · {(job.result.findings ?? []).length} {job.result.provider === 'deterministic' ? 'warnings' : 'findings'}</p>
             <p className="snapshot-meta" title={job.snapshot_hash}>Snapshot {job.snapshot_hash.slice(0, 12)} · Provider: {job.result.provider}</p>
+            {job.result.provider !== 'deterministic' && <p className="notice">Model: {job.result.model ?? 'unavailable'} · runtime {job.result.runtime_version ?? 'unavailable'} · {job.result.context_scope} context, {job.result.context_bytes} bytes · {job.result.attempts} attempt(s), {job.result.latency_ms} ms. Runtime-reported prompt/output tokens: {job.result.prompt_tokens ?? 'unavailable'} / {job.result.completion_tokens ?? 'unavailable'}. Model suggestion text may quote source and is retained in history.</p>}
             <p className={`notice ${job.result.stale_at_completion ? 'warning' : ''}`}>{job.result.stale_at_completion === true ? 'Inputs had changed by completion.' : job.result.stale_at_completion === false ? 'Inputs matched at completion; opening evidence checks again.' : 'Finish-time freshness is unknown; opening evidence checks current inputs.'}</p>
             <FindingCards key={`${job.id}-${jobRefresh}`} api={api} job={job} onEvidence={finding => void openEvidence(finding)} disabled={evidenceLoading || !!jobError} onError={onError} />
             {!!job.result.skipped.length && <details><summary>Skipped files ({job.result.skipped.length})</summary><ul>{job.result.skipped.map((item, index) => <li key={index}><code>{item.path}</code>: {item.reason}</li>)}</ul></details>}

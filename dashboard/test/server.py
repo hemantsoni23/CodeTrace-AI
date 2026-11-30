@@ -1,12 +1,16 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 import uvicorn
 from codetrace_backend.app import create_app
 from codetrace_backend.config import Settings
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend/tests"))
+from model_fixtures import ModelServer
 
 
 def repository(root: Path) -> None:
@@ -38,15 +42,28 @@ with tempfile.TemporaryDirectory(prefix="codetrace-dashboard-") as temporary:
         os.environ.get("CODETRACE_E2E_FIXTURE", "test-results/workspace.json")
     )
     fixture.parent.mkdir(parents=True, exist_ok=True)
-    fixture.write_text(json.dumps({"first": str(first), "second": str(second)}))
+    model_runtime = ModelServer()
+    fixture.write_text(
+        json.dumps(
+            {
+                "first": str(first),
+                "second": str(second),
+                "model_runtime": model_runtime.origin,
+                "model_tag": "fixture-code:1",
+            }
+        )
+    )
     settings = Settings(
         root / "state", port=int(os.environ.get("CODETRACE_E2E_PORT", "8899"))
     )
-    uvicorn.run(
-        create_app(settings, "e" * 43),
-        host="127.0.0.1",
-        port=settings.port,
-        access_log=False,
-        proxy_headers=False,
-        log_level="warning",
-    )
+    try:
+        uvicorn.run(
+            create_app(settings, "e" * 43),
+            host="127.0.0.1",
+            port=settings.port,
+            access_log=False,
+            proxy_headers=False,
+            log_level="warning",
+        )
+    finally:
+        model_runtime.close()

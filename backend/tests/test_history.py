@@ -243,22 +243,24 @@ class HistoryStorageTests(unittest.TestCase):
                 db.initialise()
                 repo = db.register(record(), True)
                 store = JobStore(db)
-                job = store.create(
-                    {"repository_id": repo["id"], "scope": "unstaged", "paths": []},
-                    {"snapshot_hash": "a" * 64, "base_ref": None},
-                    repo,
-                    "upgrade-key",
-                    "request",
-                )
-                store.claim()
-                store.finish(
-                    job["id"],
-                    "completed",
-                    result={
-                        "summary": "fixture",
-                        "findings": [{"id": "finding", "fingerprint": "hash"}],
-                    },
-                )
+                job = {"id": "11111111-1111-4111-8111-111111111111"}
+                with db.connection() as connection:
+                    connection.execute(
+                        """INSERT INTO jobs (id, repository_id, kind, status, scope, paths_json,
+                        snapshot_hash, limits_json, exclusions_json, request_hash, created_at, result_json)
+                        VALUES (?, ?, 'review', 'completed', 'unstaged', '[]', ?, '{}', '[]', 'request', ?, ?)""",
+                        (
+                            job["id"],
+                            repo["id"],
+                            "a" * 64,
+                            "2026-11-29T00:00:00+00:00",
+                            '{"summary":"fixture"}',
+                        ),
+                    )
+                    connection.execute(
+                        "INSERT INTO findings VALUES ('finding', ?, 'hash', ?)",
+                        (job["id"], '{"id":"finding","fingerprint":"hash"}'),
+                    )
             original = store.get(job["id"])
             db.initialise()
             self.assertEqual(store.get(job["id"]), original)

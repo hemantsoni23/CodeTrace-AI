@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **4C**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 27 API operations, including history, feedback, and retention. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **5B**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 28 API operations, including history, feedback, retention, and local-model readiness. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **4C**, 
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.6.0` |
+| Service version | `0.7.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -86,6 +86,7 @@ All paths below are relative to `http://127.0.0.1:8765` unless the port is overr
 | DELETE | `/api/v1/repositories/{repository_id}` | 204 | Remove registration metadata only. |
 | GET | `/api/v1/repositories/{repository_id}/changes` | 200 | Scoped change metadata, without source. |
 | GET | `/api/v1/repositories/{repository_id}/diff` | 200 | Bounded source snapshots and diff/hunks. |
+| POST | `/api/v1/providers/local-model/inspect` | 200 | Inspect explicit local runtime/model readiness without repository code. |
 | POST | `/api/v1/reviews` | 202 | Capture a scope and persist a queued deterministic review. |
 | GET | `/api/v1/jobs` | 200 | Paginated job metadata, optionally filtered. |
 | DELETE | `/api/v1/jobs` | 200 | Clear finished history globally or for one repository. |
@@ -138,12 +139,12 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.6.0",
+  "service_version": "0.7.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
   "capabilities": ["service", "sessions", "repositories", "changes", "reviews", "jobs"],
   "database": "ready",
-  "schema_version": 3,
+  "schema_version": 4,
   "registered_repositories": 1,
   "model": "not_configured",
   "review_worker": "idle"
@@ -712,3 +713,79 @@ backend/.venv/bin/codetrace-server history clear --repository-id "$repo_id" --ye
 ```
 
 Omitting `--repository-id` on `history clear` clears finished history globally. `history configure --yes` with no limits disables automatic retention. CLI deletion/pruning/configuration requires `--yes`; UI clients show a confirmation with scope, pending-job and backup semantics. Use a disposable demo for destructive tests.
+
+## Optional local-model review (Stage 5)
+
+Backend 0.7.0/API 1/schema 4 adds one operation (**28 total**) and optional provider fields on review submission. The schema migration only adds provider/options/waiting-state columns and preserves prior job/finding/rating/retry/key data. Deterministic request identity remains compatible with existing idempotency rows.
+
+### POST /api/v1/providers/local-model/inspect
+
+Authenticated write proof is required, including Origin/CSRF for browser cookies. This readiness call sends no repository source. Body:
+
+```json
+{"runtime_url":"http://127.0.0.1:11434","model":null,"local_only":true}
+```
+
+`runtime_url` defaults to the shown origin and must be an exact `http://127.0.0.1:PORT`, with port 1024–65535, no path/slash/query/credentials/alias. `model` is optional/null or an exact installed tag (1–128 ASCII name characters: letters/digits initially, then letters/digits/underscore/dot/slash/colon/plus/hyphen). `local_only` is required and must be literal boolean true; it confirms that the caller configured/trusts the runtime with cloud features disabled. It is not process attestation.
+
+The adapter requests Ollama `/api/version`, `/api/tags`, and `/api/show` for a selected supported model. It returns only supported GGUF entries with positive size and a reported SHA-256 digest, excluding cloud-named and remote metadata. No model is pulled or loaded by this readiness call. Response (200; values illustrative):
+
+```json
+{
+  "provider":"local_model",
+  "state":"model_not_selected",
+  "runtime_url":"http://127.0.0.1:11434",
+  "runtime_version":"runtime-reported-version",
+  "selected_model":null,
+  "models":[{"name":"installed-model:tag","digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size_bytes":1024}]
+}
+```
+
+`state` is `model_not_selected`, `model_missing`, or `ready`. Ready means reported installed/local metadata was accepted, not that the model has completed generation, fits available memory, or produces useful output. A selected unsupported/filtered entry is missing. Selected model metadata reporting a remote origin returns MODEL_NOT_LOCAL. Version/model tags are recorded as reported, not independently attested. A tag may change after readiness.
+
+The readiness deadline is 10 seconds overall, with 5-second request deadlines. There are at most 200 model rows and 128 KiB per runtime response. Redirects are rejected, environment proxies are disabled, and non-JSON/content-encoded responses are rejected. Runtime errors are mapped to safe codes; raw bodies are not forwarded/logged. This endpoint never forwards CodeTrace credentials to the runtime.
+
+### Provider fields on POST /api/v1/reviews
+
+Existing clients can omit both new fields and remain deterministic. Model submission example:
+
+```json
+{
+  "repository_id":"11111111-1111-4111-8111-111111111111",
+  "scope":"unstaged",
+  "paths":[],
+  "snapshot_hash":null,
+  "provider":"local_model",
+  "local_model":{
+    "runtime_url":"http://127.0.0.1:11434",
+    "model":"installed-model:tag",
+    "local_only":true,
+    "timeout_seconds":90,
+    "max_context_bytes":8192
+  }
+}
+```
+
+`provider`: `deterministic` (default) or `local_model`. Local-model mode requires its options; deterministic mode rejects non-null model options. The same origin/name/confirmation rules apply. `timeout_seconds` is a strict integer 5–120 (default 90); `max_context_bytes` is a strict integer 1024–16384 (default 8192). Invalid combinations/booleans/extra fields return 422. Scope/paths/hash/idempotency behavior and 202 queued response remain unchanged. Readiness is checked during execution; an accepted job can subsequently fail with a persisted safe error.
+
+Job summaries/details now expose `provider` and `local_model` configuration. API stages add `waiting_for_model`. Model results disclose `provider`, `model`, readiness-reported `model_digest` and `runtime_version`, `context_scope` (`changed_lines`), `context_bytes`, `attempts`, `latency_ms`, and optional `prompt_tokens`/`completion_tokens`. Counters come only from the final valid runtime answer; absent/invalid counters are null, not estimated. Retries can consume additional unreported tokens. Provider latency excludes snapshot/context collection. Legacy deterministic results receive compatible metadata defaults; their original stored result text remains intact.
+
+The adapter sends bounded numbered after-side changed-line excerpts plus bounded before-side context, using non-streaming schema-constrained chat, no tools, a fixed prompt, and no provider fallback. It requests a 32,768-token context window and at most 4,096 generated tokens; these runtime options are not a tokenizer/quality guarantee. Per-file skips/truncation are visible. No evidence means an explicit no-checks result without invoking the runtime.
+
+A strict structured answer can contain up to 20 candidate findings. Each candidate must use a supplied path, one-based after-side range entirely present in the supplied context, and overlap an added line. Category is correctness/security/performance/maintainability; severity warning/info. Title is 1–160 characters; description and suggested action 1–1000 each. Invented/unlocated/unchanged-only candidates reject the whole answer. Findings are deduplicated and normalised as LLM001 with unknown source attribution and independently validated locations. This validates evidence location, not correctness.
+
+One invalid-output retry is allowed within the same total deadline. It uses a fixed correction instruction without echoing the bad response. Network/runtime/protocol failures are not retried as model output. Raw responses/thinking/prompts are discarded, while validated finding text can quote source and is retained under the existing deletion/retention policy. Dedicated full source/diff snapshots are not stored. See [privacy](privacy.md).
+
+| Code | Meaning |
+| --- | --- |
+| MODEL_RUNTIME_UNAVAILABLE | The exact local runtime is unreachable. |
+| MODEL_RUNTIME_ERROR | HTTP error or redirect; raw runtime detail is discarded. |
+| MODEL_RUNTIME_INVALID | Invalid JSON/metadata, encoded response, or size limit. |
+| MODEL_NOT_AVAILABLE | Exact installed supported model is missing/unavailable; no download/substitution. |
+| MODEL_NOT_LOCAL | Selected metadata does not identify a supported local GGUF model. |
+| MODEL_TIMEOUT | Runtime/request or total readiness/model deadline expired. |
+| MODEL_OUTPUT_INVALID | Incomplete, tool-using, schema-invalid or out-of-context answer after at most one retry. |
+
+Worker errors persist on the job with no partial result; readiness HTTP errors use 409/502/503/504 as appropriate. Cancellation/shutdown stop CodeTrace's waiting task and close its connection; independent runtime computation may continue. Retry preserves provider options but captures fresh saved scope inputs. Completed job IDs/results/configuration survive restart.
+
+The Python FixtureProvider is for tests only, labels output `fixture`/`test-fixture`, and is not a public submission mode. Stub-runtime tests do not demonstrate real-model quality. Dashboard and VS Code use this readiness operation for explicit model selection, then the existing review submission route. No new routes were needed for 5B. See the [5A contract walkthrough](stage-5a.md), [5B client walkthrough](stage-5b.md) and [real-model sample](model-verification.md).

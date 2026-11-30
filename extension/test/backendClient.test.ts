@@ -26,7 +26,7 @@ async function fixture(t: TestContext) {
   }, branch: 'main', head: null, is_active: true, created_at: '', updated_at: '' };
   const snapshot = (scope: string) => ({ repository_id: id, scope, snapshot_hash: hash,
     base_ref: null, captured_at: '', limits: repository.limits, limitations: [], untracked: ['space & name.py'], files: [] });
-  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs', 'history', 'feedback', 'retention'] };
+  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs', 'history', 'feedback', 'retention', 'local_model'] };
   const received: { method?: string; url?: string; authorization?: string }[] = [];
   let handler: ((request: IncomingMessage, response: ServerResponse) => boolean) | undefined;
   const server = createServer((request, response) => {
@@ -212,9 +212,9 @@ test('review submission uses bearer/idempotency and evidence requests preserve t
     }
     return false;
   });
-  const created = await f.client.startReview({ scope: 'untracked', paths: reviewJob.paths }, 'submission-key');
+  const created = await f.client.startReview({ provider: 'deterministic', scope: 'untracked', paths: reviewJob.paths }, 'submission-key');
   assert.equal(created.id, reviewJob.id); assert.equal(key, 'submission-key');
-  assert.deepEqual(payload, { repository_id: id, scope: 'untracked', paths: reviewJob.paths });
+  assert.deepEqual(payload, { provider: 'deterministic', repository_id: id, scope: 'untracked', paths: reviewJob.paths });
   const evidence = await f.client.evidence(created.id, created.result!.findings![0].id);
   assert.equal(evidence.finding.id, created.result!.findings![0].id);
   const query = new URL(f.received.find(item => item.url?.includes('/diff?'))!.url!, f.address).searchParams;
@@ -264,4 +264,19 @@ test('history filters are encoded and feedback/deletion use bounded explicit met
   await f.client.deleteJob(reviewJob.id); await f.client.clearHistory();
   assert.deepEqual(writes, ['PUT', 'DELETE', 'DELETE']);
   assert.ok(f.received.some(item => item.url === `/api/v1/jobs?repository_id=${id}` && item.method === 'DELETE'));
+});
+
+
+test('model readiness uses authenticated backend POST and validates the chosen runtime identity', async t => {
+  const f = await fixture(t); await f.client.connect(f.root);
+  f.handle((request, response) => {
+    if (request.url !== '/api/v1/providers/local-model/inspect') return false;
+    assert.equal(request.method, 'POST');
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ provider: 'local_model', state: 'ready', runtime_url: 'http://127.0.0.1:11434', runtime_version: 'fixture', selected_model: 'fixture-code:1', models: [{ name: 'fixture-code:1', digest: 'a'.repeat(64), size_bytes: 1024 }] }));
+    return true;
+  });
+  assert.equal((await f.client.inspectModel({ runtime_url: 'http://127.0.0.1:11434', model: 'fixture-code:1', local_only: true })).state, 'ready');
+  await assert.rejects(f.client.inspectModel({ runtime_url: 'https://example.test', local_only: true }), /loopback|exact/);
+  await assert.rejects(f.client.inspectModel({ runtime_url: 'http://127.0.0.1:11435', local_only: true }), /invalid or incompatible/);
 });

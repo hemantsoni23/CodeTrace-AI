@@ -16,6 +16,9 @@ export type ReviewCreate = Schemas['ReviewCreate'];
 export type JobPage = Schemas['JobPage'];
 export type FindingFeedback = Schemas['FindingFeedback'];
 export type RetentionSettings = Schemas['RetentionSettings'];
+export type LocalModelOptions = Schemas['LocalModelOptions'];
+export type ProviderReadiness = Schemas['ProviderReadiness'];
+export type RuntimeProbe = Schemas['RuntimeProbe'];
 export type HistoryFilters = { status?: string; scope?: string; created_from?: string; created_before?: string; offset?: number };
 type Session = Schemas['SessionResult'];
 
@@ -110,6 +113,9 @@ export class ApiClient {
     return this.request<Diff>(`/repositories/${encodeURIComponent(id)}/diff?${query}`, { signal });
   }
 
+  inspectModel(payload: RuntimeProbe, signal?: AbortSignal) {
+    return this.request<ProviderReadiness>('/providers/local-model/inspect', { method: 'POST', body: JSON.stringify(payload), signal });
+  }
   jobs(repositoryId: string, signal?: AbortSignal, filters: HistoryFilters = {}) {
     const query = new URLSearchParams({ repository_id: repositoryId, limit: '20' });
     for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== '') query.set(key, String(value));

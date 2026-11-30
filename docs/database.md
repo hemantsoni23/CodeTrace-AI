@@ -1,6 +1,6 @@
 # Local database operations
 
-The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; current schema **3** adds explicit feedback and global retention settings. Full source, diffs, prompts, raw exception text, and token values are not stored.
+The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention and current schema **4** adds provider configuration and waiting-state metadata. Full source, diffs, prompts, raw exception text, and token values are not stored.
 
 ## Schema and migration contract
 
@@ -16,7 +16,7 @@ Root and Git metadata identity are checked again when reading. A missing/replace
 
 ## Upgrade from 2A
 
-Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 3. The access token remains valid. Browser sessions are recreated after restart.
+Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 4. The access token remains valid. Browser sessions are recreated after restart.
 
 ```sh
 backend/.venv/bin/codetrace-server stop --data-dir /tmp/codetrace-stage2a
@@ -65,3 +65,9 @@ Backend 0.6.0 migrates schema 1/2 to 3 with the existing private pre-migration b
 Deletion of a terminal job cascades findings/feedback and removes its idempotency key. Surviving retry children retain results and become `retry_of: null`. Queued/running jobs are rejected individually and preserved during bulk/prune operations. Metadata deletion never removes registered roots/source/Git state. Feedback writes, deletion and worker claims use transactions to prevent orphan/recreated rows.
 
 Age/count retention is opt-in and global; the worker prunes at startup and periodically between jobs, with manual pruning through the same store operation. Counts/order, timestamp filters, hard capacity, confirmation and backup semantics are documented in the [API reference](api.md) and [4C walkthrough](stage-4c.md). Independent pre-upgrade/offline backups can retain deleted ratings/history; no automatic backup deletion or forensic-erasure guarantee is provided.
+
+## Schema 4 provider metadata
+
+Backend 0.7.0 uses an additive migration: provider defaults to deterministic; nullable provider-options JSON holds explicit local-model configuration; a nullable provider-stage overlay records waiting_for_model. Existing generic stage values remain valid. The API exposes the effective stage, and completion/recovery clear the overlay. No history tables are rebuilt. Existing backups, transactional rollback and identity/foreign-key checks apply; prior jobs/findings/ratings/retry links/idempotency keys remain intact.
+
+Provider/result metadata is retained, while raw prompts/responses/thinking and dedicated source/diff snapshots are not. Validated model finding text can quote source, so it is covered by existing history deletion/retention and independent backup disclosure. Retry preserves provider options and captures fresh saved inputs. See the [5A walkthrough](stage-5a.md).

@@ -67,7 +67,7 @@ it('posts review inputs with CSRF/idempotency and preserves every untracked evid
   const fetcher = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ csrf_token: 'csrf' })));
   vi.stubGlobal('fetch', fetcher);
   const api = new ApiClient(); await api.restore();
-  const input = { repository_id: 'repo', scope: 'untracked' as const, paths: ['space & name.py', 'other.py'], snapshot_hash: null };
+  const input = { provider: 'deterministic' as const, repository_id: 'repo', scope: 'untracked' as const, paths: ['space & name.py', 'other.py'], snapshot_hash: null };
   await api.startReview(input, 'submission-key');
   await api.reviewEvidence({ ...input, snapshot_hash: 'a'.repeat(64) } as import('./api').ReviewJob);
   const submission = fetcher.mock.calls[1][1];

@@ -205,3 +205,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .history-filters select, .finding select { display: block; width: 100%; border: 1px solid var(--border); border-radius: 6px; padding: .6rem; background: white; color: inherit; font: inherit; margin-top: .4rem; }
 .recent-reviews .history-filters { display: block; }
 .recent-reviews .history-filters label { margin-bottom: .75rem; }
+.model-controls { border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+.model-controls legend { font-size: .875rem; font-weight: 600; }
+.model-controls .check { max-width: none; }
+.model-controls select { width: 100%; }

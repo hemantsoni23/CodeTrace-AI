@@ -1,6 +1,32 @@
 # Current status
 
-**Stages 1–4 are implemented.** Checkpoint **4C** completes shared offline reviews with filtered history, explicit finding feedback, retention, and deletion. Next is **5A: optional local-model provider integration**, after owner testing/push. Indexing, provenance adapters, comparison and evaluation remain planned.
+**Stages 1–5 are implemented.** Stage **5A** adds the optional local-model provider and **5B** adds explicit model controls in both clients plus a documented real-model sample. Next is **6A: incremental AST indexing**, after owner testing/push. Provenance adapters, comparison and broader evaluation remain planned.
+
+## Checkpoints 5A and 5B
+
+Backend **0.7.0/API 1/schema 4**, dashboard **0.4.0**, extension **0.5.0**. The existing durable worker can use the offline deterministic reviewer or an explicitly configured Ollama-compatible local GGUF model. Schema 4 adds provider/options/stage columns, preserving history with a private pre-upgrade backup. One authenticated readiness operation brings the API to **28 operations**.
+
+Local-model jobs bound context, response size and total waiting time; independently validate schema, paths and supplied changed-line locations; allow one invalid-output retry; and persist safe errors without fallback or partial results. Results disclose model/runtime/digest/context/attempt/latency and runtime-supplied token counts. No-checks cases, truncation and limitations are visible. Cancellation closes the wait; the separate runtime may continue computing. Validated finding text can quote source and is retained under existing feedback/deletion/retention controls. Attribution stays unknown.
+
+Dashboard controls require explicit local-only confirmation, installed-tag selection and readiness. Changing origin/model/bounds invalidates readiness and discards obsolete responses. Native **Start Local Model Review** prompts for runtime/confirmation/model/scope, checks readiness and uses documented default bounds. Both clients retain a separately usable deterministic path; they never install/start/download a model.
+
+Verified locally on **30 November 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend suite | **129 passed**: existing regressions plus provider configuration, context/output boundaries, proxy/credential isolation, readiness/auth/CSRF, retry/deadline/cancellation, safe persisted failure, CLI/model-stub integration and additive legacy migration/history/idempotency preservation. |
+| Shared Git reader | **20 passed**. |
+| Dashboard unit/component | **25 passed**, including explicit model selection, setting invalidation, late-response discard and runtime errors. |
+| Extension unit/navigation | **24 passed**, including readiness identity checks and model-selection consent/cancellation/empty/missing/error behaviour. |
+| Actual backend/editor SDK integration | Passed: cookie/editor identities, fingerprints, feedback, restart and deletion parity. |
+| Real installed model | **Four fixed synthetic API/worker runs completed**, one attempt each, about 8–10 seconds on M4/24 GB. Three intended issues flagged; clean-case false positive, misleading categories and broad/imprecise advice recorded. No sample code executed; source/index preservation checked. See the [sample report](model-verification.md). |
+| Real browser flow | Passed: local-only confirmation, explicit Qwen tag/readiness, submission and persisted metadata, then matching lines 2–3 of the synthetic zero-divisor case. Layout/evidence inspected. |
+| Chromium workflows | **6 passed**, including explicit local-only/model/readiness submission, persisted LLM001 evidence, invalid runtime rejection and desktop/390px model-control bounds. |
+| Installed native package | **Final installed 0.5.0 VSIX passed** on VS Code 1.148.0: Chromium → restart → native job/finding/feedback parity; actual Qwen result and source navigation (11,629 ms provider time); source/index unchanged; backend survived editor exit. Native prompt decision logic is covered by unit tests; manual prompt-click automation was interrupted and is not claimed as completed. |
+| Setup/build/contracts | Locked backend runtime/dependency setup, dashboard production build/API drift check, extension compile/package and Ruff check/format passed. VSIX has 15 entries, matching MIT/README/version/latest client code and no engine/tests/credential. Backend runtime dependency uses the already locked HTTPX2 version. |
+| Documentation | README/API/setup/architecture/database/privacy/stages and 5A/5B walkthroughs updated; **28 Markdown files/links/fences, 21 JSON examples, 28 API operations and 14 Mermaid diagrams checked**; measured sample documents configuration, exact inputs and manual judgment. No accuracy, prompt-injection resistance, hosted CI or production-usage claim. |
+
+The runtime/model were installed only after explicit owner approval into ignored `.local-runtime/`; cloud-disabled startup was confirmed, no login service or Git hook was installed. Owned runtime and preview services were stopped after verification. The project-local runtime, model and test artifacts were subsequently removed at the owner's request; setup now uses their separately installed Ollama, with the owner handling the model download. The [5B walkthrough](stage-5b.md) gives startup/shutdown, upgrade, package, dashboard/native and failure-check steps. Runtime metadata is not process/weights attestation. Models and binaries are not bundled in the VSIX or committed. All validation services/repositories used owned disposable state; no project staging/commit/push occurred.
 
 ## Checkpoint 4C
 

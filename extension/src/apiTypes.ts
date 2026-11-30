@@ -24,3 +24,7 @@ export type JobFeedback = Schemas['JobFeedback'];
 export type RetentionSettings = Schemas['RetentionSettings'];
 export type HistoryDeletion = Schemas['HistoryDeletion'];
 export interface HistoryFilters { status?: string; scope?: string; created_from?: string; created_before?: string; offset?: number }
+
+export type RuntimeProbe = Schemas['RuntimeProbe'];
+export type ProviderReadiness = Schemas['ProviderReadiness'];
+export type LocalModelOptions = Schemas['LocalModelOptions'];

@@ -23,6 +23,26 @@ def add_commands(commands, common):
     start.add_argument("--path", action="append", default=[])
     start.add_argument("--snapshot-hash")
     start.add_argument("--idempotency-key")
+    start.add_argument(
+        "--provider", choices=("deterministic", "local_model"), default="deterministic"
+    )
+    start.add_argument("--model")
+    start.add_argument("--runtime-url", default="http://127.0.0.1:11434")
+    start.add_argument("--model-timeout", type=int, default=90)
+    start.add_argument("--model-context-bytes", type=int, default=8192)
+    start.add_argument(
+        "--confirm-local-only",
+        action="store_true",
+        help="Confirm the runtime has cloud features disabled",
+    )
+    inspect = actions.add_parser(
+        "provider",
+        parents=[common],
+        help="Inspect local runtime readiness and installed models; no code is sent",
+    )
+    inspect.add_argument("--runtime-url", default="http://127.0.0.1:11434")
+    inspect.add_argument("--model")
+    inspect.add_argument("--confirm-local-only", action="store_true")
     jobs = commands.add_parser(
         "jobs", help="Inspect persisted review jobs and request cancel/retry"
     )
@@ -92,6 +112,32 @@ def execute(client, args) -> dict:
             else None,
         )
     if args.command == "reviews":
+        if args.review_action == "provider":
+            return client.request(
+                "POST",
+                "/api/v1/providers/local-model/inspect",
+                timeout=15,
+                payload={
+                    "runtime_url": args.runtime_url,
+                    "model": args.model,
+                    "local_only": args.confirm_local_only,
+                },
+            )
+        options = (
+            {
+                "runtime_url": args.runtime_url,
+                "model": args.model,
+                "local_only": args.confirm_local_only,
+                "timeout_seconds": args.model_timeout,
+                "max_context_bytes": args.model_context_bytes,
+            }
+            if args.provider == "local_model"
+            else None
+        )
+        if args.provider == "deterministic" and (args.model or args.confirm_local_only):
+            raise ServiceError(
+                "INVALID_CONFIG", "Choose --provider local_model when passing model configuration."
+            )
         return client.request(
             "POST",
             "/api/v1/reviews",
@@ -103,6 +149,8 @@ def execute(client, args) -> dict:
                 "scope": args.scope,
                 "paths": args.path,
                 "snapshot_hash": args.snapshot_hash,
+                "provider": args.provider,
+                "local_model": options,
             },
         )
     if args.job_action == "list":

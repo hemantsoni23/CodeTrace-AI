@@ -19,9 +19,19 @@ from .dashboard import mount_dashboard
 from .errors import ServiceError
 from .history import HistoryStore, history_router
 from .jobs_store import JobStore
+from .local_runtime import LocalRuntime
 from .repositories import RepositoryService, repository_router
 from .reviews import ReviewService, ReviewWorker, review_router
-from .schemas import ErrorResponse, Health, ServiceStatus, SessionCreate, SessionResult, StopResult
+from .schemas import (
+    ErrorResponse,
+    Health,
+    ProviderReadiness,
+    RuntimeProbe,
+    ServiceStatus,
+    SessionCreate,
+    SessionResult,
+    StopResult,
+)
 from .storage import Database
 
 
@@ -154,6 +164,7 @@ def create_app(
             instance_id=instance,
             uptime_seconds=max(0, int(time.monotonic() - started)),
             capabilities=[
+                "local_model",
                 "service",
                 "sessions",
                 "repositories",
@@ -220,6 +231,20 @@ def create_app(
 
         background_tasks.add_task(stop_after_response)
         return StopResult()
+
+    @app.post(
+        "/api/v1/providers/local-model/inspect",
+        response_model=ProviderReadiness,
+        tags=["providers"],
+        dependencies=[Depends(authenticate_write)],
+    )
+    async def inspect_provider(payload: RuntimeProbe):
+        try:
+            return await LocalRuntime(payload.runtime_url).inspect(payload.model)
+        except TimeoutError as error:
+            raise ServiceError(
+                "MODEL_TIMEOUT", "Local runtime readiness deadline expired.", 504
+            ) from error
 
     app.include_router(repository_router(repositories, authenticate, authenticate_write))
     app.include_router(review_router(reviews, authenticate, authenticate_write))

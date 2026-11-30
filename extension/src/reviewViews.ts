@@ -1,10 +1,11 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
 import { BackendClient, Inspection } from './backendClient';
-import { Finding, JobSummary, ReviewJob, Scope, HistoryFilters, FindingFeedback } from './apiTypes';
+import { Finding, JobSummary, ReviewJob, Scope, HistoryFilters, FindingFeedback, LocalModelOptions } from './apiTypes';
 import { ClientError } from './credentials';
 import { editorLine, resolveWorkspacePath } from './navigation';
 import { pending, retryable, reviewText } from './reviews';
+import { selectLocalModel } from './modelSelection';
 
 type Item = JobItem | FindingItem | vscode.TreeItem;
 class JobItem extends vscode.TreeItem {
@@ -58,7 +59,7 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
         ? reviewText(this.selected) + '\n\nFeedback (latest explicit ratings; not ground truth):\n' + Object.values(this.feedback).map(item => `${item.finding_id}: ${item.rating} (${item.updated_at})`).join('\n') : 'Review selection changed. Open this review by ID to refresh its metadata.',
     }));
     const commands: Record<string, (...args: any[]) => unknown> = {
-      review: (scope?: Scope) => this.start(scope), refreshReviews: () => this.refresh(),
+      review: (scope?: Scope) => this.start(scope), reviewModel: () => this.startModel(), refreshReviews: () => this.refresh(),
       openReview: (id?: string | JobItem) => this.open(typeof id === 'string' ? id : id?.job.id),
       cancelReview: (item?: JobItem) => this.mutate('cancel', item?.job.id),
       retryReview: (item?: JobItem) => this.mutate('retry', item?.job.id),
@@ -163,14 +164,31 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
     })(), 1000);
   }
 
-  private async start(scope?: Scope): Promise<ReviewJob | undefined> {
+  private async startModel(): Promise<ReviewJob | undefined> {
+    const epoch = this.epoch;
+    const { client } = await this.host.connection();
+    const options = await selectLocalModel(
+      probe => vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'CodeTrace: inspecting local model runtime' }, () => client.inspectModel(probe)),
+      {
+        runtime: () => vscode.window.showInputBox({ prompt: 'Exact local-only Ollama runtime origin; CodeTrace will not start or install it', value: 'http://127.0.0.1:11434', ignoreFocusOut: true }),
+        confirm: async () => (await vscode.window.showInformationMessage('Confirm this runtime is trusted and has cloud features disabled. A bounded saved-code review will be sent to it; validated suggestion text can quote source and is retained in local history.', { modal: true }, 'Confirm local-only')) === 'Confirm local-only',
+        choose: async models => (await vscode.window.showQuickPick(models.map(model => ({ label: model.name, description: `${(model.size_bytes / 1e9).toFixed(1)} GB · ${model.digest.slice(0, 12)}`, model: model.name })), { placeHolder: 'Explicitly choose one installed local GGUF model' }))?.model,
+        empty: async () => { await vscode.window.showInformationMessage('No supported installed GGUF models were found. Install a model separately, then try again. Deterministic review remains available.'); },
+      },
+    );
+    if (!options) return;
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
+    return this.start(undefined, options);
+  }
+
+  private async start(scope?: Scope, localModel?: LocalModelOptions): Promise<ReviewJob | undefined> {
     if (this.busy) return;
     if (scope !== undefined && !['staged', 'unstaged', 'untracked'].includes(scope)) throw new Error('Choose staged, unstaged or explicit untracked scope.');
     scope ??= (await vscode.window.showQuickPick([
       { label: 'Unstaged', description: 'Index → saved files', scope: 'unstaged' as const },
       { label: 'Staged', description: 'HEAD → index', scope: 'staged' as const },
       { label: 'Untracked', description: 'Select up to 20 explicit files', scope: 'untracked' as const },
-    ], { placeHolder: 'Review saved Python changes with deterministic PY001' }))?.scope;
+    ], { placeHolder: localModel ? `Review saved Python changes with ${localModel.model}` : 'Review saved Python changes with deterministic PY001' }))?.scope;
     if (!scope) return;
     this.busy = true;
     const epoch = this.epoch;
@@ -186,7 +204,7 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
         for (const file of paths) await resolveWorkspacePath(root, file);
       }
       if (epoch !== this.epoch || client.repositoryId !== inspection.repository.id) throw new ClientError('REQUEST_CANCELLED', 'Repository selection changed.');
-      const input = { scope, paths, snapshot_hash: scope === 'untracked' ? null : inspection[scope].snapshot_hash };
+      const input = { provider: localModel ? 'local_model' as const : 'deterministic' as const, ...(localModel ? { local_model: localModel } : {}), scope, paths, snapshot_hash: scope === 'untracked' ? null : inspection[scope].snapshot_hash };
       const body = JSON.stringify({ repository_id: inspection.repository.id, ...input });
       if (this.attempt?.body !== body) this.attempt = { body, key: randomUUID() };
       const job = await client.startReview(input, this.attempt.key);

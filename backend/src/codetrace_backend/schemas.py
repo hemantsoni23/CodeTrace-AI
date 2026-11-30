@@ -10,6 +10,7 @@ from pydantic import (
     StrictBool,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 from .files import TOKEN_PATTERN
@@ -183,8 +184,56 @@ class DiffResponse(ChangesResponse):
 
 
 JobStatus = Literal["queued", "running", "completed", "failed", "cancelled", "interrupted"]
-JobStage = Literal["collecting_context", "running_checks", "validating"]
+JobStage = Literal["collecting_context", "running_checks", "waiting_for_model", "validating"]
 SnapshotHash = Annotated[str, StringConstraints(pattern="^[0-9a-f]{64}$")]
+
+
+ModelName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._/:+-]{0,127}$")]
+
+
+class RuntimeProbe(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    runtime_url: str = "http://127.0.0.1:11434"
+    local_only: Literal[True]
+    model: ModelName | None = None
+
+    @field_validator("local_only", mode="before")
+    @classmethod
+    def explicit_local_only(cls, value):
+        if value is not True:
+            raise ValueError("Confirm the runtime's cloud features are disabled")
+        return value
+
+    @field_validator("runtime_url")
+    @classmethod
+    def loopback_only(cls, value: str) -> str:
+        import re
+
+        match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{3,4})", value)
+        if not match or not 1024 <= int(match[1]) <= 65535:
+            raise ValueError("Use an exact http://127.0.0.1:PORT origin")
+        return value
+
+
+class LocalModelOptions(RuntimeProbe):
+    model: ModelName
+    timeout_seconds: int = Field(default=90, ge=5, le=120, strict=True)
+    max_context_bytes: int = Field(default=8192, ge=1024, le=16384, strict=True)
+
+
+class InstalledModel(BaseModel):
+    name: str
+    digest: str
+    size_bytes: int
+
+
+class ProviderReadiness(BaseModel):
+    provider: Literal["deterministic", "local_model", "fixture"] = "local_model"
+    state: Literal["ready", "model_not_selected", "model_missing"]
+    runtime_url: str | None = None
+    runtime_version: str | None = None
+    selected_model: str | None = None
+    models: list[InstalledModel] = Field(default_factory=list)
 
 
 class ReviewCreate(BaseModel):
@@ -195,6 +244,16 @@ class ReviewCreate(BaseModel):
         default_factory=list, max_length=20
     )
     snapshot_hash: SnapshotHash | None = None
+    provider: Literal["deterministic", "local_model"] = "deterministic"
+    local_model: LocalModelOptions | None = None
+
+    @model_validator(mode="after")
+    def explicit_provider(self):
+        if (self.provider == "local_model") != (self.local_model is not None):
+            raise ValueError(
+                "Local model mode requires explicit runtime/model/local-only confirmation"
+            )
+        return self
 
     @field_validator("paths")
     @classmethod
@@ -207,10 +266,10 @@ class ReviewCreate(BaseModel):
 class Finding(BaseModel):
     id: UUID
     fingerprint: SnapshotHash
-    rule_id: Literal["PY001"] = "PY001"
+    rule_id: Literal["PY001", "LLM001"] = "PY001"
     rule_version: Literal[1] = 1
-    category: Literal["correctness"] = "correctness"
-    severity: Literal["warning"] = "warning"
+    category: Literal["correctness", "security", "performance", "maintainability"] = "correctness"
+    severity: Literal["warning", "info"] = "warning"
     title: str
     description: str
     path: str
@@ -230,8 +289,17 @@ class ReviewSkip(BaseModel):
 
 
 class ReviewResult(BaseModel):
-    provider: Literal["deterministic"] = "deterministic"
-    rule_ids: list[Literal["PY001"]] = Field(default_factory=lambda: ["PY001"])
+    provider: Literal["deterministic", "local_model", "fixture"] = "deterministic"
+    model: str | None = None
+    model_digest: str | None = None
+    runtime_version: str | None = None
+    context_scope: Literal["deterministic_ast", "changed_lines"] = "deterministic_ast"
+    context_bytes: int = 0
+    attempts: int = 0
+    latency_ms: int = 0
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    rule_ids: list[Literal["PY001", "LLM001"]] = Field(default_factory=lambda: ["PY001"])
     summary: str
     files_considered: int
     files_analyzed: int
@@ -244,6 +312,8 @@ class ReviewResult(BaseModel):
 
 
 class JobSummary(BaseModel):
+    provider: Literal["deterministic", "local_model"] = "deterministic"
+    local_model: LocalModelOptions | None = None
     id: UUID
     repository_id: UUID
     kind: Literal["review"] = "review"

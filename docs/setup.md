@@ -18,7 +18,7 @@ The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkt
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.6.0 uses schema 3. An existing schema-1/2 database gets a private pre-migration backup before jobs/findings or feedback/retention are added; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.7.0 uses schema 4. An existing schema-1/2/3 database gets a private pre-migration backup before jobs/findings or feedback/retention are added; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -49,7 +49,7 @@ Use **CodeTrace: Reconnect to Backend** after a service restart or settings chan
 
 The editor follows its selected workspace's repository ID and does not modify the dashboard's shared active selection. Both clients see the same fingerprint for unchanged scope inputs. Stale diffs require refresh; failures show actionable connection/permission/version/registration guidance in the view and CodeTrace output channel. The client has a 30-second request deadline and a 4 MiB response limit; redirects and environment proxy handling are not used.
 
-Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.4.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
+Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.5.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
 
 ## Deterministic review CLI
 
@@ -62,3 +62,7 @@ For the complete browser-to-editor restart check, build the dashboard, install i
 ## History and local data
 
 Backend 0.6.0, dashboard 0.3.0 and extension 0.4.0 add filtered/paginated history, explicit usefulness ratings, confirmed finished-run deletion, and global opt-in retention. Start with the [4C walkthrough](stage-4c.md). Upgrading preserves prior results and starts with automatic pruning disabled. Enabling age/count limits authorises deletion of finished jobs/findings/feedback across all repositories; queued/running jobs are protected. Independent backups are retained separately.
+
+## Optional local model (Stage 5)
+
+The locked backend now includes the existing HTTPX2 async client as a runtime dependency. A trusted Ollama-compatible runtime and an explicitly selected local GGUF model must be installed/configured separately. CodeTrace does not start/install/pull a runtime/model. The [5A walkthrough](stage-5a.md) covers local-only confirmation, readiness and CLI/API review options. The [5B walkthrough](stage-5b.md) covers your separately installed Ollama, dashboard/VS Code selection controls, testing and shutdown. Both clients default to deterministic review and require explicit model confirmation/selection. The [initial real-model sample](model-verification.md) records results and limitations. Upgrade is additive with the usual private backup and preserved history.

@@ -2,7 +2,7 @@ import { request as httpRequest, ClientRequest } from 'node:http';
 import { realpath } from 'node:fs/promises';
 import { ClientError, readToken, serviceAddress } from './credentials';
 import { Health, Status, RepositoryPage, RepositoryDetail, RepositoryRecord, Snapshot, DiffSnapshot, Scope, ReviewJob, JobPage, ReviewCreate } from './apiTypes';
-import { FindingFeedback, JobFeedback, RetentionSettings, HistoryDeletion, HistoryFilters } from './apiTypes';
+import { FindingFeedback, JobFeedback, RetentionSettings, HistoryDeletion, HistoryFilters, RuntimeProbe, ProviderReadiness } from './apiTypes';
 import { validateJob, findingEvidence } from './reviews';
 
 const MAX_RESPONSE = 4 * 1024 * 1024;
@@ -19,6 +19,11 @@ const errors: Record<string, string> = {
   GIT_TIMEOUT: 'Git inspection timed out. Check the repository and retry.',
   LIMIT_EXCEEDED: 'Inspection exceeded a collection limit. Check repository settings in the dashboard.',
   RESPONSE_TOO_LARGE: 'The snapshot exceeds the response limit. Reduce collection limits in the dashboard.',
+  MODEL_RUNTIME_UNAVAILABLE: 'Cannot reach the selected local runtime. Start it explicitly with cloud features disabled.',
+  MODEL_RUNTIME_ERROR: 'Local runtime rejected readiness or generation. Check its version and installed model.',
+  MODEL_RUNTIME_INVALID: 'Local runtime returned invalid or oversized data.',
+  MODEL_NOT_LOCAL: 'Selected model is not identified as supported local GGUF metadata.',
+  MODEL_TIMEOUT: 'Local runtime readiness or model request timed out.',
   VALIDATION_ERROR: 'History filters or submitted fields are invalid. Check the scope, timezone-aware dates and retention bounds.',
   JOB_ACTIVE: 'Cancel this review and wait for it to finish before deletion.',
   FINDING_NOT_FOUND: 'This finding is no longer present in the selected review.',
@@ -193,6 +198,19 @@ export class BackendClient {
     const result = await this.request<DiffSnapshot>(`/repositories/${repository.id}/diff?${query}`);
     snapshot(result, repository.id, scope, true);
     if (expectedHash && result.snapshot_hash !== expectedHash) invalid();
+    return result;
+  }
+
+  async inspectModel(input: RuntimeProbe): Promise<ProviderReadiness> {
+    await this.verify(true);
+    if (!this.historyCapabilities?.includes('local_model')) throw new ClientError('API_VERSION_UNSUPPORTED', 'Local-model controls require backend 0.7.0 or later.');
+    serviceAddress(input.runtime_url ?? 'http://127.0.0.1:11434');
+    const result = await this.request<ProviderReadiness>('/providers/local-model/inspect', true, { post: true, body: input });
+    if (result.provider !== 'local_model' || result.runtime_url !== (input.runtime_url ?? 'http://127.0.0.1:11434')
+        || result.selected_model !== (input.model ?? null)
+        || !['ready','model_missing','model_not_selected'].includes(result.state) || typeof result.runtime_version !== 'string'
+        || !Array.isArray(result.models) || result.models.length > 200) invalid();
+    for (const model of result.models) if (typeof model.name !== 'string' || model.name.length > 128 || !/^(sha256:)?[0-9a-f]{64}$/.test(model.digest) || !count(model.size_bytes) || model.size_bytes === 0) invalid();
     return result;
   }
 

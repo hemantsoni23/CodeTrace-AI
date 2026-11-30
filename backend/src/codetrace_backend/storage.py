@@ -89,6 +89,14 @@ MIGRATIONS = (
             "INSERT INTO history_retention VALUES (1, NULL, NULL)",
         ),
     ),
+    Migration(
+        4,
+        (
+            "ALTER TABLE jobs ADD COLUMN provider TEXT NOT NULL DEFAULT 'deterministic' CHECK(provider IN ('deterministic','local_model'))",
+            "ALTER TABLE jobs ADD COLUMN provider_options_json TEXT",
+            "ALTER TABLE jobs ADD COLUMN provider_stage TEXT CHECK(provider_stage='waiting_for_model')",
+        ),
+    ),
 )
 
 
@@ -222,6 +230,10 @@ class Database:
                         raise ServiceError(
                             "DATABASE_SCHEMA_ERROR", "History retention settings are missing.", 503
                         )
+                if MIGRATIONS[-1].version >= 4:
+                    connection.execute(
+                        "SELECT provider, provider_options_json, provider_stage FROM jobs LIMIT 1"
+                    ).fetchone()
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ServiceError(
                         "DATABASE_SCHEMA_ERROR", "Database relationships failed validation.", 503

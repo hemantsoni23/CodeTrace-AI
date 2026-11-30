@@ -12,14 +12,22 @@ from pydantic import AwareDatetime
 from .errors import ServiceError
 from .history import HistoryStore
 from .jobs_store import RETRYABLE, JobStore, fingerprint
+from .providers import provider_for
 from .repositories import MAX_RESPONSE_BYTES, RepositoryService
-from .review_rules import ReviewCancelled, analyze, checkpoint, validate_result
+from .review_rules import ReviewCancelled, checkpoint
 from .schemas import JobPage, JobStatus, ReviewCreate, ReviewJob
 from .storage import now
 
 log = logging.getLogger(__name__)
 MAINTENANCE_INTERVAL = 60
 SAFE_JOB_ERRORS = {
+    "MODEL_TIMEOUT": "The local-model deadline expired. No fallback or partial findings were retained.",
+    "MODEL_OUTPUT_INVALID": "Model output failed schema or supplied-evidence validation after at most one retry.",
+    "MODEL_RUNTIME_UNAVAILABLE": "Local runtime unavailable. Start it explicitly and inspect readiness.",
+    "MODEL_RUNTIME_INVALID": "Local runtime returned invalid, encoded, or oversized data.",
+    "MODEL_RUNTIME_ERROR": "Local runtime rejected the request. Check its selected model and readiness.",
+    "MODEL_NOT_AVAILABLE": "Selected installed local model is unavailable. No download or fallback was performed.",
+    "MODEL_NOT_LOCAL": "Selected runtime metadata does not identify a supported local model.",
     "SNAPSHOT_CHANGED": "Saved inputs changed after submission. Retry to capture a new snapshot.",
     "REPOSITORY_NOT_FOUND": "The repository registration is unavailable.",
     "REPOSITORY_UNAVAILABLE": "The registered repository is unavailable.",
@@ -95,11 +103,11 @@ class ReviewWorker:
                 lambda: checkpoint(self.cancel_flag),
             )
             checkpoint(self.cancel_flag)
-            await asyncio.to_thread(self.store.stage, identifier, "running_checks")
-            raw = await asyncio.to_thread(analyze, snapshot, self.cancel_flag)
-            checkpoint(self.cancel_flag)
-            await asyncio.to_thread(self.store.stage, identifier, "validating")
-            result = await asyncio.to_thread(validate_result, snapshot, raw, self.cancel_flag)
+
+            async def stage(value):
+                await asyncio.to_thread(self.store.stage, identifier, value)
+
+            result = await provider_for(job).review(snapshot, self.cancel_flag, stage)
             checkpoint(self.cancel_flag)
             try:
                 current = await self.repositories.snapshot(
@@ -165,7 +173,11 @@ class ReviewService:
         self, payload: ReviewCreate, key: str | None, retry_of: str | None = None
     ) -> dict:
         value = payload.model_dump(mode="json")
-        request_hash = fingerprint({"request": value, "retry_of": retry_of})
+        identity = dict(value)
+        if identity["provider"] == "deterministic":
+            identity.pop("provider")
+            identity.pop("local_model")
+        request_hash = fingerprint({"request": identity, "retry_of": retry_of})
         replay = await asyncio.to_thread(self.store.replay, key, request_hash)
         if replay:
             return replay
@@ -198,6 +210,8 @@ class ReviewService:
                 repository_id=previous["repository_id"],
                 scope=previous["scope"],
                 paths=previous["paths"],
+                provider=previous["provider"],
+                local_model=previous["local_model"],
             ),
             key,
             identifier,

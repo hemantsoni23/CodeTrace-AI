@@ -21,3 +21,12 @@ test('finding navigation checks membership, scope, fingerprint, added lines, ran
   for (const candidate of [{ ...diff, snapshot_hash: 'c'.repeat(64) }, { ...diff, scope: 'staged' as const }, { ...diff, repository_id: 'other' }]) assert.throws(() => findingEvidence(reviewJob, finding, candidate));
   for (const candidate of [{ ...finding, id: 'other' }, { ...finding, path: '../sample.py' }, { ...finding, line_end: 999 }, { ...finding, line_start: 5, line_end: 5 }]) assert.throws(() => findingEvidence(reviewJob, candidate as Finding, diff));
 });
+
+
+test('local model findings retain explicit provider/model identity and validated navigation', () => {
+  const job = { ...reviewJob, provider: 'local_model' as const, local_model: { model: 'fixture-code:1', runtime_url: 'http://127.0.0.1:11434', local_only: true as const, timeout_seconds: 90, max_context_bytes: 8192 }, result: { ...reviewJob.result!, provider: 'local_model' as const, model: 'fixture-code:1', context_scope: 'changed_lines' as const, findings: [{ ...finding, rule_id: 'LLM001' as const, category: 'security' as const, severity: 'info' as const }] } };
+  validateJob(job, job.repository_id);
+  assert.equal(findingEvidence(job, job.result.findings[0], diff).path, finding.path);
+  assert.match(reviewText(job), /Model: fixture-code:1/);
+  assert.throws(() => validateJob({ ...job, result: { ...job.result, model: 'another-model' } }, job.repository_id));
+});

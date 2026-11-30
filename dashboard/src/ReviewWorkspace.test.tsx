@@ -8,7 +8,7 @@ const id = '11111111-1111-4111-8111-111111111111';
 const hash = 'a'.repeat(64);
 const repository: Repository = { id, name: 'Demo', root: '/tmp/demo', exclusions: [], limits: { max_files: 20, max_file_bytes: 524288, max_context_bytes: 204800 }, is_active: true, created_at: '', updated_at: '' };
 const finding: Finding = { id: '22222222-2222-4222-8222-222222222222', fingerprint: hash, rule_id: 'PY001', rule_version: 1, category: 'correctness', severity: 'warning', title: '<img src=x onerror=alert(1)>', description: 'Description', path: 'sample.py', side: 'after', line_start: 3, line_end: 4, snapshot_hash: hash, location_status: 'validated', evidence: 'New bare handler', suggested_action: 'Handle the expected exception', source_attribution: 'unknown' };
-const job: ReviewJob = { id: '33333333-3333-4333-8333-333333333333', repository_id: id, kind: 'review', status: 'completed', stage: null, scope: 'unstaged', paths: [], snapshot_hash: hash, base_ref: null, limits: repository.limits, exclusions: [], retry_of: null, cancel_requested: false, created_at: '2026-11-29T00:00:00Z', started_at: null, finished_at: '2026-11-29T00:00:01Z', error_code: null, error_message: null, result: { provider: 'deterministic', summary: '1 warning', files_considered: 1, files_analyzed: 1, checks_run: 1, skipped: [], limitations: ['Heuristic only'], stale_at_completion: false, findings: [finding] } };
+const job: ReviewJob = { provider: 'deterministic', local_model: null, id: '33333333-3333-4333-8333-333333333333', repository_id: id, kind: 'review', status: 'completed', stage: null, scope: 'unstaged', paths: [], snapshot_hash: hash, base_ref: null, limits: repository.limits, exclusions: [], retry_of: null, cancel_requested: false, created_at: '2026-11-29T00:00:00Z', started_at: null, finished_at: '2026-11-29T00:00:01Z', error_code: null, error_message: null, result: { provider: 'deterministic', context_scope: 'deterministic_ast', context_bytes: 0, attempts: 0, latency_ms: 0, summary: '1 warning', files_considered: 1, files_analyzed: 1, checks_run: 1, skipped: [], limitations: ['Heuristic only'], stale_at_completion: false, findings: [finding] } };
 const diff: Diff = { repository_id: id, scope: 'unstaged', snapshot_hash: hash, base_ref: null, captured_at: '', limits: repository.limits, limitations: [], untracked: [], files: [{ path: 'sample.py', old_path: null, status: 'modified', before: '', after: 'try:\n    work()\nexcept:\n    pass\n', diff: '', hunks: [{ old_start: 0, old_count: 0, new_start: 1, new_count: 4 }], added_lines: [1, 2, 3, 4], removed_lines: [], additions: 4, deletions: 0, target_hash: hash, skip_reason: null }] };
 
 function setup(selected: ReviewJob = job) {
@@ -65,7 +65,7 @@ describe('review workflow', () => {
     await waitFor(() => expect(props.onOpenJob).toHaveBeenCalledWith(job.id));
     const calls = vi.mocked(api.startReview).mock.calls;
     expect(calls[0][1]).toBe(calls[1][1]);
-    expect(calls[0][0]).toEqual({ repository_id: id, scope: 'unstaged', paths: [], snapshot_hash: null });
+    expect(calls[0][0]).toEqual({ provider: 'deterministic', repository_id: id, scope: 'unstaged', paths: [], snapshot_hash: null });
   });
 
   it('cancels a pending job and retries as a different persisted run', async () => {
@@ -131,4 +131,13 @@ it('requests explicit history filters and next/previous pages', async () => {
   await waitFor(() => expect((screen.getByRole('button', { name: 'Next reviews' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Next reviews' }));
   await waitFor(() => expect(api.jobs).toHaveBeenCalledWith(id, expect.any(AbortSignal), expect.objectContaining({ offset: 20 })));
+});
+
+
+it('shows local-model metadata and escapes model suggestion text', async () => {
+  const { props } = setup({ ...job, provider: 'local_model', local_model: { model: 'fixture-code:1', runtime_url: 'http://127.0.0.1:11434', local_only: true, timeout_seconds: 90, max_context_bytes: 8192 }, result: { ...job.result!, provider: 'local_model', model: 'fixture-code:1', runtime_version: 'fixture-runtime', context_scope: 'changed_lines', context_bytes: 1024, attempts: 1, latency_ms: 100, findings: [{ ...finding, rule_id: 'LLM001', severity: 'info' }] } });
+  const { container } = render(<ReviewWorkspace {...props} />);
+  await screen.findByText(/Model: fixture-code:1/);
+  expect(screen.getByText(/Runtime-reported prompt\/output tokens/).textContent).toContain('unavailable');
+  expect(container.querySelector('img')).toBeNull();
 });

@@ -143,7 +143,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
       <button className="quiet sync" disabled={busy} onClick={() => void perform(load)}>Refresh repositories</button>
       <div className="service-summary"><p className="eyebrow">Local service</p><p>{status ? `API ${status.api_version} · v${status.service_version}` : 'Checking…'}</p>
         <p className="muted">{status ? `Database ready · schema ${status.schema_version}` : 'Status unavailable'}</p>
-        <p className="muted">Model not configured</p>
+        <p className="muted">Model selected per review</p>
         <button className="quiet" disabled={busy} onClick={() => void perform(async () => { await api.signOut(); onSignOut(); })}>Sign out</button></div>
     </aside>
     <div className="main-content">

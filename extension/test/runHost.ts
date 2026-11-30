@@ -42,12 +42,12 @@ async function main(): Promise<void> {
       extensionDevelopmentPath: developmentPath,
       extensionTestsPath: path.resolve(__dirname, 'hostSuite.js'),
       vscodeExecutablePath: executable,
-      extensionTestsEnv: { CODETRACE_TEST_SERVICE_URL: fixture.address, CODETRACE_TEST_TOKEN_FILE: fixture.tokenFile, CODETRACE_SHARED_REVIEW_ID: shared?.jobId, CODETRACE_SHARED_FINDING_ID: shared?.findingId },
+      extensionTestsEnv: { CODETRACE_TEST_SERVICE_URL: fixture.address, CODETRACE_TEST_TOKEN_FILE: fixture.tokenFile, CODETRACE_SHARED_REVIEW_ID: shared?.jobId, CODETRACE_SHARED_FINDING_ID: shared?.findingId, CODETRACE_REAL_MODEL_ORIGIN: process.env.CODETRACE_REAL_MODEL_ORIGIN },
       launchArgs: [fixture.workspace, '--disable-extensions', '--disable-workspace-trust',
         '--user-data-dir', profile, '--extensions-dir', path.join(fixture.directory, 'extensions'), '--skip-welcome', '--skip-release-notes'],
     });
     assert.equal((await jsonRequest(fixture.address, '/api/v1/health')).status, 200, 'the backend stays running after the editor closes');
-    console.log('4C editor smoke passed: shared API parity, scopes, diff/hunks, untracked, stale refresh, reconnect, source/index unchanged; reviews/findings/evidence and shared feedback verified; backend survives editor exit.');
+    console.log('5B editor smoke passed: shared API parity, scopes, diff/hunks, untracked, stale refresh, reconnect, source/index unchanged; reviews/findings/evidence shared feedback and explicit local-model result/evidence verified; backend survives editor exit.');
   } finally { await fixture.dispose(); }
 }
 

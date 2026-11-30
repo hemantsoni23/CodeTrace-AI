@@ -117,7 +117,7 @@ class JobStoreTests(unittest.TestCase):
             legacy.initialise()
             saved = legacy.register(record(), True)
         legacy.initialise()
-        self.assertEqual(legacy.status()["schema_version"], 3)
+        self.assertEqual(legacy.status()["schema_version"], 4)
         self.assertEqual(legacy.active()["id"], saved["id"])
         backup = next(legacy.path.parent.glob("*.bak"))
         self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)

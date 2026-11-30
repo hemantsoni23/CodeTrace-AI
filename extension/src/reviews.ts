@@ -13,23 +13,29 @@ export function validateJob(value: unknown, repositoryId: string, detail = true)
   function invalid(): never { throw new ClientError('INVALID_API_RESPONSE', 'Review data is invalid or belongs to another registered repository.'); }
   if (!record(value) || !uuid.test(value.id) || value.repository_id !== repositoryId || value.kind !== 'review'
       || !['queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted'].includes(value.status)
-      || ![null, 'collecting_context', 'running_checks', 'validating'].includes(value.stage)
+      || ![null, 'collecting_context', 'running_checks', 'waiting_for_model', 'validating'].includes(value.stage)
       || !['staged', 'unstaged', 'untracked'].includes(value.scope) || !hash.test(value.snapshot_hash)
       || !strings(value.paths) || value.paths.length > 20 || (value.scope !== 'untracked' && value.paths.length)
       || typeof value.cancel_requested !== 'boolean' || typeof value.created_at !== 'string'
       || !(value.retry_of === null || typeof value.retry_of === 'string' && uuid.test(value.retry_of))) invalid();
+  const provider = value.provider ?? 'deterministic';
+  if (!['deterministic', 'local_model'].includes(provider) || (provider === 'local_model' && (!record(value.local_model) || typeof value.local_model.model !== 'string'))) invalid();
   if (!detail) return;
   if (value.result === null) { if (value.status === 'completed') invalid(); return; }
   const result = value.result;
-  if (!record(result) || value.status !== 'completed' || result.provider !== 'deterministic'
+  if (!record(result) || value.status !== 'completed' || !['deterministic', 'local_model', 'fixture'].includes(result.provider)
       || typeof result.summary !== 'string' || ![result.files_considered, result.files_analyzed, result.checks_run].every(count)
       || !strings(result.limitations) || !Array.isArray(result.skipped)
       || !result.skipped.every((item: unknown) => record(item) && typeof item.path === 'string' && typeof item.reason === 'string')
       || !Array.isArray(result.findings) || result.findings.length > 100) invalid();
+  if (result.provider === 'local_model' && (provider !== 'local_model' || result.model !== value.local_model.model)) invalid();
+  if (result.provider === 'deterministic' && provider !== 'deterministic') invalid();
+  if (result.provider === 'fixture' && result.model !== 'test-fixture') invalid();
   const ids = new Set();
   for (const finding of result.findings) {
-    if (!record(finding) || !uuid.test(finding.id) || ids.has(finding.id) || finding.rule_id !== 'PY001'
-        || finding.rule_version !== 1 || finding.severity !== 'warning' || finding.source_attribution !== 'unknown'
+    if (!record(finding) || !uuid.test(finding.id) || ids.has(finding.id) || !['PY001','LLM001'].includes(finding.rule_id)
+        || finding.rule_id !== (result.provider === 'deterministic' ? 'PY001' : 'LLM001')
+        || !['correctness', 'security', 'performance', 'maintainability'].includes(finding.category) || finding.rule_version !== 1 || !['warning','info'].includes(finding.severity) || finding.source_attribution !== 'unknown'
         || finding.snapshot_hash !== value.snapshot_hash || finding.side !== 'after' || finding.location_status !== 'validated'
         || ![finding.path, finding.title, finding.description, finding.evidence, finding.suggested_action].every(item => typeof item === 'string')
         || !count(finding.line_start) || finding.line_start < 1 || !count(finding.line_end) || finding.line_end < finding.line_start) invalid();
@@ -60,8 +66,10 @@ export function reviewText(job: ReviewJob): string {
   if (job.error_code) lines.push(`${job.error_code}: ${job.error_message ?? ''}`, '');
   if (job.result) {
     const result = job.result;
-    lines.push(`Provider: ${result.provider}`, result.summary,
-      `${result.files_analyzed}/${result.files_considered} files analyzed; ${result.checks_run} checks; ${result.findings?.length ?? 0} warnings.`,
+    lines.push(`Provider: ${result.provider}`, `Model: ${result.model ?? 'none'}; runtime: ${result.runtime_version ?? 'none'}; digest: ${result.model_digest ?? 'none'}`,
+      `Context: ${result.context_scope ?? 'deterministic_ast'}; ${result.context_bytes ?? 0} bytes; attempts: ${result.attempts ?? 0}; latency: ${result.latency_ms ?? 0} ms`,
+      `Runtime-reported prompt/output tokens: ${result.prompt_tokens ?? 'unavailable'} / ${result.completion_tokens ?? 'unavailable'}`, result.summary,
+      `${result.files_analyzed}/${result.files_considered} files analyzed; ${result.checks_run} checks; ${result.findings?.length ?? 0} findings.`,
       `Stale at completion: ${result.stale_at_completion ?? 'unknown'} (historical; evidence checks again).`, '');
     for (const finding of result.findings ?? []) lines.push(`${finding.rule_id} · ${finding.category} · ${finding.severity} · ${finding.path}:${finding.line_start}-${finding.line_end}`,
       `Finding ID: ${finding.id}`, finding.title, finding.description, finding.evidence, `Suggested action: ${finding.suggested_action}`,
