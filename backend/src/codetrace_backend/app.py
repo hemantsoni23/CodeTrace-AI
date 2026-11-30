@@ -18,6 +18,7 @@ from .config import Settings
 from .dashboard import mount_dashboard
 from .errors import ServiceError
 from .history import HistoryStore, history_router
+from .indexing.service import IndexService, index_router
 from .jobs_store import JobStore
 from .local_runtime import LocalRuntime
 from .repositories import RepositoryService, repository_router
@@ -59,6 +60,7 @@ def create_app(
     jobs = JobStore(database)
     worker = ReviewWorker(jobs, repositories)
     reviews = ReviewService(jobs, repositories, worker)
+    indexes = IndexService(worker.index_store, repositories, worker)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -88,6 +90,7 @@ def create_app(
     )
     app.state.review_worker = worker
     app.state.review_service = reviews
+    app.state.index_service = indexes
 
     @app.exception_handler(ServiceError)
     async def service_error(request: Request, exc: ServiceError):
@@ -164,6 +167,7 @@ def create_app(
             instance_id=instance,
             uptime_seconds=max(0, int(time.monotonic() - started)),
             capabilities=[
+                "indexing",
                 "local_model",
                 "service",
                 "sessions",
@@ -249,6 +253,7 @@ def create_app(
     app.include_router(repository_router(repositories, authenticate, authenticate_write))
     app.include_router(review_router(reviews, authenticate, authenticate_write))
     app.include_router(history_router(HistoryStore(database), authenticate, authenticate_write))
+    app.include_router(index_router(indexes, authenticate, authenticate_write))
     mount_dashboard(app, dashboard_directory)
     generated_schema = app.openapi
 

@@ -18,7 +18,7 @@ The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkt
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.7.0 uses schema 4. An existing schema-1/2/3 database gets a private pre-migration backup before jobs/findings or feedback/retention are added; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.8.0 uses schema 5. An existing schema-1/2/3/4 database gets a private pre-migration backup before jobs/findings or feedback/retention are added; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -66,3 +66,7 @@ Backend 0.6.0, dashboard 0.3.0 and extension 0.4.0 add filtered/paginated histor
 ## Optional local model (Stage 5)
 
 The locked backend now includes the existing HTTPX2 async client as a runtime dependency. A trusted Ollama-compatible runtime and an explicitly selected local GGUF model must be installed/configured separately. CodeTrace does not start/install/pull a runtime/model. The [5A walkthrough](stage-5a.md) covers local-only confirmation, readiness and CLI/API review options. The [5B walkthrough](stage-5b.md) covers your separately installed Ollama, dashboard/VS Code selection controls, testing and shutdown. Both clients default to deterministic review and require explicit model confirmation/selection. The [initial real-model sample](model-verification.md) records results and limitations. Upgrade is additive with the usual private backup and preserved history.
+
+## Saved Python index (6A)
+
+Backend 0.8.0 and dashboard 0.5.0 add the **Index** repository page and `codetrace-server index` commands. Indexing is explicit, bounded and independent of review/model configuration. It stores paths, hashes, names and ranges, with no full source. Follow the [6A walkthrough](stage-6a.md) for upgrade, demo, expected reuse counts, untracked opt-in, cancellation/restart and clearing. Index jobs share queue/storage capacity with reviews; review retention does not remove index jobs. The compatible extension remains 0.5.0 and keeps its existing inspection/review workflow.

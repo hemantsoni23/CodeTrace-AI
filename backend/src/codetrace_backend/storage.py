@@ -97,6 +97,42 @@ MIGRATIONS = (
             "ALTER TABLE jobs ADD COLUMN provider_stage TEXT CHECK(provider_stage='waiting_for_model')",
         ),
     ),
+    Migration(
+        5,
+        (
+            """CREATE TABLE index_jobs (
+                id TEXT PRIMARY KEY, repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+                status TEXT NOT NULL CHECK(status IN ('queued','running','completed','failed','cancelled','interrupted')),
+                stage TEXT CHECK(stage IN ('scanning','parsing','validating')),
+                options_json TEXT NOT NULL, exclusions_json TEXT NOT NULL,
+                request_hash TEXT NOT NULL, idempotency_hash TEXT UNIQUE,
+                processed_files INTEGER NOT NULL DEFAULT 0, total_files INTEGER NOT NULL DEFAULT 0,
+                cancel_requested INTEGER NOT NULL DEFAULT 0,
+                retry_of TEXT REFERENCES index_jobs(id) ON DELETE SET NULL,
+                created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+                error_code TEXT, error_message TEXT, result_json TEXT
+            )""",
+            "CREATE INDEX index_jobs_queue ON index_jobs(status, created_at, id)",
+            "CREATE INDEX index_jobs_repository ON index_jobs(repository_id, created_at, id)",
+            """CREATE TABLE repository_indexes (
+                repository_id TEXT PRIMARY KEY REFERENCES repositories(id) ON DELETE CASCADE,
+                generation_id TEXT NOT NULL, indexed_at TEXT NOT NULL, result_json TEXT NOT NULL
+            )""",
+            """CREATE TABLE indexed_files (
+                repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+                path TEXT NOT NULL, content_hash TEXT, extractor_version TEXT NOT NULL,
+                summary_json TEXT NOT NULL, imports_json TEXT NOT NULL, references_json TEXT NOT NULL,
+                PRIMARY KEY(repository_id, path)
+            )""",
+            """CREATE TABLE indexed_symbols (
+                repository_id TEXT NOT NULL, path TEXT NOT NULL, ordinal INTEGER NOT NULL,
+                name TEXT NOT NULL, qualified_name TEXT NOT NULL, payload_json TEXT NOT NULL,
+                PRIMARY KEY(repository_id, path, ordinal),
+                FOREIGN KEY(repository_id, path) REFERENCES indexed_files(repository_id, path) ON DELETE CASCADE
+            )""",
+            "CREATE INDEX indexed_symbols_name ON indexed_symbols(repository_id, name, path)",
+        ),
+    ),
 )
 
 
@@ -234,6 +270,14 @@ class Database:
                     connection.execute(
                         "SELECT provider, provider_options_json, provider_stage FROM jobs LIMIT 1"
                     ).fetchone()
+                if MIGRATIONS[-1].version >= 5:
+                    for query in (
+                        "SELECT status, options_json, result_json FROM index_jobs LIMIT 1",
+                        "SELECT generation_id, result_json FROM repository_indexes LIMIT 1",
+                        "SELECT content_hash, summary_json FROM indexed_files LIMIT 1",
+                        "SELECT name, qualified_name, payload_json FROM indexed_symbols LIMIT 1",
+                    ):
+                        connection.execute(query).fetchone()
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ServiceError(
                         "DATABASE_SCHEMA_ERROR", "Database relationships failed validation.", 503

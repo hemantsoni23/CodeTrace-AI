@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **5B**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 28 API operations, including history, feedback, retention, and local-model readiness. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **6A**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 36 API operations, including history, feedback, retention, local-model readiness and saved-file indexing. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **5B**, 
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.7.0` |
+| Service version | `0.8.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -139,19 +139,19 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.7.0",
+  "service_version": "0.8.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
-  "capabilities": ["service", "sessions", "repositories", "changes", "reviews", "jobs"],
+  "capabilities": ["indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
   "database": "ready",
-  "schema_version": 4,
+  "schema_version": 5,
   "registered_repositories": 1,
   "model": "not_configured",
   "review_worker": "idle"
 }
 ```
 
-Database failures return a safe 503 error. `review_worker` is `idle`, `running`, or `unavailable`; worker failure is disclosed in authenticated status while public health remains HTTP readiness. Uptime and instance ID change on restart. Public health remains deliberately minimal.
+Database failures return a safe 503 error. `review_worker` is `idle`, `running`, or `unavailable` for the shared review/index worker; worker failure is disclosed in authenticated status while public health remains HTTP readiness. Uptime and instance ID change on restart. Public health remains deliberately minimal.
 
 ### GET /api/v1/schema
 
@@ -789,3 +789,130 @@ One invalid-output retry is allowed within the same total deadline. It uses a fi
 Worker errors persist on the job with no partial result; readiness HTTP errors use 409/502/503/504 as appropriate. Cancellation/shutdown stop CodeTrace's waiting task and close its connection; independent runtime computation may continue. Retry preserves provider options but captures fresh saved scope inputs. Completed job IDs/results/configuration survive restart.
 
 The Python FixtureProvider is for tests only, labels output `fixture`/`test-fixture`, and is not a public submission mode. Stub-runtime tests do not demonstrate real-model quality. Dashboard and VS Code use this readiness operation for explicit model selection, then the existing review submission route. No new routes were needed for 5B. See the [5A contract walkthrough](stage-5a.md), [5B client walkthrough](stage-5b.md) and [real-model sample](model-verification.md).
+
+## Saved Python indexing (6A)
+
+Indexing is explicit and optional. It reads saved worktree files, independently of staged/unstaged review scopes, and never runs a model or repository code. Review endpoints and history remain compatible. The `indexing` capability is present in authenticated status. Eight new operations bring the API to 36 operations.
+
+### POST /api/v1/repositories/{repository_id}/index
+
+Create a durable index refresh for a registered root. Requires write authentication/CSRF and a JSON body, including `{}` to use defaults. Optional Idempotency-Key uses the same 8–128 ASCII letter/digit/underscore/hyphen syntax as reviews, but index keys have their own namespace. Reusing a key with another repository/options/retry parent returns 409 IDEMPOTENCY_CONFLICT. Same-key replay returns the original job rather than refreshing changed inputs.
+
+```json
+{
+  "untracked_paths": ["new helper.py"],
+  "limits": {
+    "max_files": 1000,
+    "max_file_bytes": 524288,
+    "max_total_bytes": 16777216,
+    "timeout_seconds": 60
+  }
+}
+```
+
+All fields are optional and extra fields are rejected. `untracked_paths` defaults to `[]`, accepts at most 20 unique, canonical repository-relative `.py` paths, and forbids absolute/traversal/Git-metadata paths. Entries must be non-ignored untracked files when validated, and are checked again during execution. Registration exclusions/privacy/generated-file rules apply to tracked and selected untracked paths. Unsupported UTF-8 Python filenames are omitted and counted in excluded_paths.
+
+Limits are strict integers: `max_files` 1–5000 (default 1000), `max_file_bytes` 1024–2097152 (default 524288), `max_total_bytes` 1024–67108864 (default 16777216), `timeout_seconds` 5–120 (default 60). They are independent of review collection limits. Manifest/Git-output, extractor count/name/node and retained metadata bounds are fixed; see the [6A walkthrough](stage-6a.md).
+
+Returns 202 IndexJob:
+
+```json
+{
+  "id": "33333333-3333-4333-8333-333333333333",
+  "repository_id": "11111111-1111-4111-8111-111111111111",
+  "kind": "index",
+  "status": "queued",
+  "stage": null,
+  "source": "saved_worktree",
+  "options": {
+    "untracked_paths": [],
+    "limits": {"max_files": 1000, "max_file_bytes": 524288, "max_total_bytes": 16777216, "timeout_seconds": 60}
+  },
+  "exclusions": [],
+  "processed_files": 0,
+  "total_files": 0,
+  "cancel_requested": false,
+  "retry_of": null,
+  "created_at": "2026-11-30T12:00:00Z",
+  "started_at": null,
+  "finished_at": null,
+  "error_code": null,
+  "error_message": null,
+  "result": null
+}
+```
+
+The example is a default-options job. Options and registration exclusions are captured; source is read when the job executes. A repository can have one pending index job. Both index and review jobs use one FIFO worker, with a combined maximum of 100 pending and 1000 total jobs. Queue saturation, capacity and an already-pending repository return 409 QUEUE_FULL/JOB_LIMIT/INDEX_BUSY. Invalid configuration is 422; unavailable/rebound roots fail with existing repository codes. No automatic request retry occurs.
+
+### GET /api/v1/repositories/{repository_id}/index
+
+Read authentication required. Returns current completed generation metadata and latest index job. No live filesystem scan occurs. Initial response:
+
+```json
+{
+  "repository_id": "11111111-1111-4111-8111-111111111111",
+  "source": "saved_worktree",
+  "freshness": "not_checked",
+  "indexed_at": null,
+  "result": null,
+  "latest_job": null
+}
+```
+
+After a successful refresh, `result` is IndexResult and `indexed_at` is its publication timestamp. While a newer refresh is pending/failed/cancelled/interrupted, this result remains the previous successful generation. `latest_job` is independent and includes progress/failure information. Missing registration returns 404 REPOSITORY_NOT_FOUND. Index jobs are not returned from the review `/jobs` collection.
+
+IndexResult records `generation_id` (successful job UUID), `snapshot_hash`, `extractor_version`, `files_considered`, `files_stored`, `files_parsed`, `files_reused`, `files_removed`, `files_skipped`, `parse_errors`, `files_omitted`, `excluded_paths`, `bytes_read`, aggregate `symbols`/`imports`/`references`, `partial`, and `limitations`.
+
+`files_reused` counts content-hash/extractor-version cache hits, including cached parse errors. `files_parsed` counts actual parse attempts, not proofs of valid syntax. `files_stored` includes skipped/parse-error metadata; `files_removed` counts previously stored paths absent from this generation. A disk-deleted tracked file can instead become a skipped row with zero symbols. `bytes_read` counts first-pass source; validation reads it again. Omitted/skipped/parse-error/truncated files set `partial`. Candidate call relationships are syntactic and unresolved. Metadata ranges are historical and do not validate current source.
+
+### GET /api/v1/repositories/{repository_id}/index/files
+
+Read authentication required. Query: `limit` 1–100, default 50; `offset` 0–100000, default 0. Returns IndexedFilePage with `repository_id`, nullable `generation_id`, `items`, `total`, `limit` and `offset`. No index means an empty page, not an error. Results are sorted by relative path. Item fields: path, nullable SHA-256 content hash, extractor version, status (`indexed`, `parse_error`, `skipped`), byte/line counts, symbol/import/reference counts and file limitations. Full extraction arrays are omitted from this page. The existing 4 MiB response bound applies. Missing repository is 404.
+
+### GET /api/v1/repositories/{repository_id}/index/file
+
+Read authentication required. Required `path` query string, 1–4096 characters, is an exact lookup in the registered repository's retained metadata. It is not a disk-read or arbitrary source endpoint. Missing metadata returns 404 INDEX_FILE_NOT_FOUND. Response includes repository and generation identity plus the full bounded file metadata:
+
+```json
+{
+  "repository_id": "11111111-1111-4111-8111-111111111111",
+  "generation_id": "33333333-3333-4333-8333-333333333333",
+  "path": "sample.py",
+  "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "extractor_version": "python-3.13-ast-1",
+  "status": "indexed",
+  "byte_count": 43,
+  "line_count": 2,
+  "symbols_count": 1,
+  "imports_count": 0,
+  "references_count": 0,
+  "limitations": [],
+  "symbols": [{"name": "add", "qualified_name": "add", "parent": null, "kind": "function", "line_start": 1, "definition_line": 1, "line_end": 2}],
+  "imports": [],
+  "references": []
+}
+```
+
+Definition kinds are function/async_function/class. Qualified names and parents identify lexical named containers; start includes decorators, definition_line identifies `def`/`class`, and end is the AST's inclusive end line. Imports contain module, optional imported name/alias, relative level, enclosing scope and range. References contain a bounded dotted name, enclosing scope, line and `relationship: syntactic_call_candidate`. No resolved target or dependency edge is asserted. No raw source, AST, literal values, defaults or docstrings are returned. Clients should verify generation/repository identity before pairing detail with a file page.
+
+### GET /api/v1/index-jobs/{job_id}
+
+Read authentication required. Returns IndexJob, or 404 INDEX_JOB_NOT_FOUND. Status uses queued/running/completed/failed/cancelled/interrupted. Running stages are scanning/parsing/validating. `processed_files` and `total_files` describe this job's selected prefix, not the whole repository. Completed means a generation was atomically published; inspect result.partial and limitations. Failed/cancelled/interrupted jobs have no result and never publish partial metadata.
+
+Queued work survives restart and reads then-current saved files. Formerly running work becomes interrupted, or cancelled when a cancellation request was persisted. The current generation is independent of failed attempts. No filesystem watcher or automatic model context retrieval is enabled.
+
+### POST /api/v1/index-jobs/{job_id}/cancel
+
+Write authentication/CSRF required; no request body. Returns the current IndexJob. Queued jobs become cancelled immediately. Running jobs persist the request, signal cooperative cancellation and may briefly remain running. Terminal requests are idempotent. A cancellation that wins before publication prevents the new generation; a completed publication remains completed. Missing ID is 404. No previous generation is cleared.
+
+### POST /api/v1/index-jobs/{job_id}/retry
+
+Write authentication/CSRF required; no body; optional index Idempotency-Key. Only failed/cancelled/interrupted index jobs can be retried; otherwise 409 JOB_NOT_RETRYABLE. Returns 202 with a new queued IndexJob, original `retry_of` UUID and preserved options. Current registration exclusions are captured afresh, and current saved inputs are collected on execution. It never converts a review job or reopens a successful generation as new work. Missing parent is 404; shared capacity/INDEX_BUSY rules apply.
+
+### DELETE /api/v1/repositories/{repository_id}/index
+
+Write authentication/CSRF required; no body. Explicitly deletes this repository's file/symbol/import/candidate metadata, generation record and finished index job history, including index submission keys. Response IndexDeletion has `deleted_files` and `deleted_jobs`. Queued/running index jobs block clearing with 409 INDEX_BUSY; cancel and wait first. No generation/job data means zero counts. Missing repository is 404.
+
+Review jobs/findings/ratings, repository registration, saved source and Git state remain. Review-history automatic retention does not prune index jobs; use this operation to reclaim index capacity. Removing a repository registration separately cascades both review and index metadata. Database backups remain independent.
+
+Index failures use safe persisted codes: INDEX_INPUTS_CHANGED (manifest/hash changed), INDEX_TIMEOUT (cooperative deadline), INDEX_LIMIT (manifest/metadata bounds), INVALID_SELECTION (selected untracked file no longer available), existing repository/Git codes, or INDEX_FAILED for unexpected failures. SERVICE_STOPPED/SERVICE_RESTARTED describe interruptions. Full errors/source are not retained. See [privacy](privacy.md), [database operations](database.md) and the [6A walkthrough](stage-6a.md).

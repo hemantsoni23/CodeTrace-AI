@@ -17,6 +17,38 @@ def fingerprint(value: object) -> str:
     ).hexdigest()
 
 
+def check_capacity(connection) -> None:
+    total, pending = connection.execute("""
+        SELECT count(*), coalesce(sum(status IN ('queued','running')), 0) FROM (
+            SELECT status FROM jobs UNION ALL SELECT status FROM index_jobs
+        )
+    """).fetchone()
+    if total >= MAX_JOBS:
+        raise ServiceError(
+            "JOB_LIMIT",
+            "The 1,000-job limit is reached. Clear unneeded finished review or index history.",
+            409,
+        )
+    if pending >= MAX_PENDING:
+        raise ServiceError("QUEUE_FULL", "At most 100 jobs may be queued or running.", 409)
+
+
+def next_job(connection, kind: str) -> str | None:
+    active = connection.execute("""
+        SELECT 1 FROM jobs WHERE status='running' UNION ALL
+        SELECT 1 FROM index_jobs WHERE status='running' LIMIT 1
+    """).fetchone()
+    if active:
+        return None
+    first = connection.execute("""
+        SELECT id, kind FROM (
+            SELECT id, 'review' AS kind, created_at FROM jobs WHERE status='queued'
+            UNION ALL SELECT id, 'index' AS kind, created_at FROM index_jobs WHERE status='queued'
+        ) ORDER BY created_at, id, kind LIMIT 1
+    """).fetchone()
+    return first["id"] if first and first["kind"] == kind else None
+
+
 class JobStore:
     def __init__(self, database: Database):
         self.database = database
@@ -109,19 +141,7 @@ class JobStore:
                         "Only failed, cancelled, or interrupted jobs can be retried.",
                         409,
                     )
-            if connection.execute("SELECT count(*) FROM jobs").fetchone()[0] >= MAX_JOBS:
-                raise ServiceError(
-                    "JOB_LIMIT",
-                    "The 1,000-job storage limit is reached. Delete unneeded finished review history or configure retention. Pending jobs are never pruned.",
-                    409,
-                )
-            if (
-                connection.execute(
-                    "SELECT count(*) FROM jobs WHERE status IN ('queued','running')"
-                ).fetchone()[0]
-                >= MAX_PENDING
-            ):
-                raise ServiceError("QUEUE_FULL", "At most 100 jobs may be queued or running.", 409)
+            check_capacity(connection)
             connection.execute(
                 """INSERT INTO jobs (id, repository_id, kind, status, scope, paths_json,
                    snapshot_hash, base_ref, limits_json, exclusions_json, request_hash,
@@ -204,20 +224,16 @@ class JobStore:
     def claim(self) -> dict | None:
         with self.database.connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
-            if connection.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone():
-                return None
-            row = connection.execute(
-                "SELECT id FROM jobs WHERE status='queued' ORDER BY created_at, id LIMIT 1"
-            ).fetchone()
-            if row is None:
+            identifier = next_job(connection, "review")
+            if identifier is None:
                 return None
             connection.execute(
                 "UPDATE jobs SET status='running', stage='collecting_context', started_at=? WHERE id=?",
-                (now(), row[0]),
+                (now(), identifier),
             )
             connection.commit()
         try:
-            return self.get(row[0])
+            return self.get(identifier)
         except ServiceError as error:
             if error.code == "JOB_NOT_FOUND":
                 return None

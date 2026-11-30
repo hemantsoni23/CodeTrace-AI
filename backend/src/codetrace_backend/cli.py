@@ -14,6 +14,8 @@ from .client import LocalClient
 from .config import Settings, default_data_dir
 from .errors import ServiceError
 from .files import read_token
+from .indexing.cli import add_commands as add_index_commands
+from .indexing.cli import execute as execute_index
 from .repository_cli import add_commands, execute
 from .review_cli import add_commands as add_review_commands
 from .review_cli import execute as execute_review
@@ -134,6 +136,7 @@ def parser() -> argparse.ArgumentParser:
     )
     add_commands(commands, common)
     add_review_commands(commands, common)
+    add_index_commands(commands, common)
     return result
 
 
@@ -162,14 +165,17 @@ def main() -> None:
             payload = execute(client, args)
         elif args.command in {"reviews", "jobs", "history"}:
             payload = execute_review(client, args)
+        elif args.command == "index":
+            payload = execute_index(client, args)
         else:
             payload = client.request("GET", "/api/v1/schema")
         print(json.dumps(payload, indent=2))
         if (
             args.command == "jobs"
             and args.job_action == "wait"
-            and payload["status"] != "completed"
-        ):
+            or args.command == "index"
+            and args.index_action == "wait"
+        ) and payload["status"] != "completed":
             raise SystemExit(2)
     except ServiceError as exc:
         print(f"{exc.code}: {exc.message}", file=sys.stderr)

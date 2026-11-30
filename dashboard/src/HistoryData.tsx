@@ -40,7 +40,7 @@ export function HistoryData({ api, repositoryId, jobId, pending, onChanged, onEr
   return <details className="panel history-data"><summary>History storage and retention</summary>
     <p>Stored locally: job metadata, paths, fingerprints, static findings, skips, errors, and usefulness ratings. Full source, diffs, and prompts are not retained. Source attribution stays unknown.</p>
     <p>Deletion removes jobs, findings, feedback, and submission keys. Retry children remain with an empty parent link. Repository registrations and source/Git files stay intact. Independent backups and opened editor documents can retain older data.</p>
-    <p>Automatic pruning is disabled by default. Up to 1,000 jobs may be retained; the service rejects new jobs at capacity. Only finished jobs are eligible for deletion.</p>
+    <p>Automatic review pruning is disabled by default. Reviews and index jobs share a 1,000-job capacity. These controls delete finished review data; manage index metadata and index jobs separately on the Index page.</p>
     {policy && <form onSubmit={event => { event.preventDefault(); confirm('policy'); }}><h3>Global automatic retention</h3>
       <div className="history-filters"><label>Maximum age in days<input type="number" min={1} max={3650} value={policy.max_age_days ?? ''} placeholder="No age limit" onChange={event => setPolicy({ ...policy, max_age_days: event.target.value ? Number(event.target.value) : null })} /></label>
         <label>Maximum finished jobs<input type="number" min={1} max={1000} value={policy.max_terminal_jobs ?? ''} placeholder="No count limit" onChange={event => setPolicy({ ...policy, max_terminal_jobs: event.target.value ? Number(event.target.value) : null })} /></label></div>

@@ -113,6 +113,13 @@ export class ApiClient {
     return this.request<Diff>(`/repositories/${encodeURIComponent(id)}/diff?${query}`, { signal });
   }
 
+  indexStatus(id: string, signal?: AbortSignal) { return this.request<IndexStatus>(`/repositories/${encodeURIComponent(id)}/index`, { signal }); }
+  indexFiles(id: string, offset = 0, signal?: AbortSignal) { return this.request<IndexedFilePage>(`/repositories/${encodeURIComponent(id)}/index/files?limit=20&offset=${offset}`, { signal }); }
+  indexFile(id: string, path: string, signal?: AbortSignal) { return this.request<IndexedFile>(`/repositories/${encodeURIComponent(id)}/index/file?${new URLSearchParams({ path })}`, { signal }); }
+  startIndex(id: string, key: string) { return this.request<IndexJob>(`/repositories/${encodeURIComponent(id)}/index`, { method: 'POST', body: '{}', headers: { 'Idempotency-Key': key } }); }
+  changeIndex(job: string, action: 'cancel' | 'retry', key?: string) { return this.request<IndexJob>(`/index-jobs/${encodeURIComponent(job)}/${action}`, { method: 'POST', ...(key ? { headers: { 'Idempotency-Key': key } } : {}) }); }
+  clearIndex(id: string) { return this.request<Schemas['IndexDeletion']>(`/repositories/${encodeURIComponent(id)}/index`, { method: 'DELETE' }); }
+
   inspectModel(payload: RuntimeProbe, signal?: AbortSignal) {
     return this.request<ProviderReadiness>('/providers/local-model/inspect', { method: 'POST', body: JSON.stringify(payload), signal });
   }
@@ -158,3 +165,8 @@ export function errorText(error: unknown): string {
   }
   return 'Something went wrong. Retry the action.';
 }
+
+export type IndexStatus = Schemas['IndexStatus'];
+export type IndexJob = Schemas['IndexJob'];
+export type IndexedFilePage = Schemas['IndexedFilePage'];
+export type IndexedFile = Schemas['IndexedFileDetail'];

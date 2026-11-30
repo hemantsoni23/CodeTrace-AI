@@ -11,6 +11,8 @@ from pydantic import AwareDatetime
 
 from .errors import ServiceError
 from .history import HistoryStore
+from .indexing.builder import IndexBuilder
+from .indexing.store import IndexStore
 from .jobs_store import RETRYABLE, JobStore, fingerprint
 from .providers import provider_for
 from .repositories import MAX_RESPONSE_BYTES, RepositoryService
@@ -44,6 +46,8 @@ SAFE_JOB_ERRORS = {
 class ReviewWorker:
     def __init__(self, store: JobStore, repositories: RepositoryService):
         self.store, self.repositories = store, repositories
+        self.index_store = IndexStore(store.database)
+        self.indexer = IndexBuilder(self.index_store, repositories)
         self.wakeup = asyncio.Event()
         self.stopping = False
         self.unavailable = False
@@ -53,6 +57,7 @@ class ReviewWorker:
 
     async def start(self, *, enabled: bool = True) -> None:
         await asyncio.to_thread(self.store.recover)
+        await asyncio.to_thread(self.index_store.recover)
         await asyncio.to_thread(HistoryStore(self.store.database).prune)
         if enabled:
             self.task = asyncio.create_task(self.run(), name="codetrace-review-worker")
@@ -84,17 +89,27 @@ class ReviewWorker:
 
     async def process_one(self) -> bool:
         job = await asyncio.to_thread(self.store.claim)
+        indexing = job is None
+        if indexing:
+            job = await asyncio.to_thread(self.index_store.claim)
         if job is None:
             return False
+        store = self.index_store if indexing else self.store
         self.current_job = identifier = job["id"]
         self.cancel_flag = threading.Event()
         if self.stopping or job["cancel_requested"]:
             self.cancel_flag.set()
         try:
-            latest = await asyncio.to_thread(self.store.get, identifier)
+            latest = await asyncio.to_thread(store.get, identifier)
             if latest["cancel_requested"]:
                 self.cancel_flag.set()
             checkpoint(self.cancel_flag)
+            if indexing:
+                result = await asyncio.to_thread(self.indexer.build, job, self.cancel_flag)
+                checkpoint(self.cancel_flag)
+                await asyncio.to_thread(store.finish, identifier, "completed", result=result)
+                self.unavailable = False
+                return True
             snapshot = await self.repositories.snapshot(
                 job["repository_id"],
                 job["scope"],
@@ -128,7 +143,7 @@ class ReviewWorker:
             self.unavailable = False
         except ReviewCancelled:
             await asyncio.to_thread(
-                self.store.finish,
+                store.finish,
                 identifier,
                 "interrupted" if self.stopping else "cancelled",
                 error_code="SERVICE_STOPPED" if self.stopping else None,
@@ -137,16 +152,32 @@ class ReviewWorker:
                 else None,
             )
         except Exception as error:
+            index_errors = (
+                {
+                    "INDEX_TIMEOUT": "Index deadline expired; the previous generation remains available.",
+                    "INDEX_LIMIT": "Index bounds were exceeded. Narrow the configured limits.",
+                    "INDEX_INPUTS_CHANGED": "Saved inputs changed while indexing. Retry explicitly.",
+                    "INVALID_SELECTION": "An explicitly selected untracked path is no longer available.",
+                }
+                if indexing
+                else {}
+            )
+            safe_errors = {**SAFE_JOB_ERRORS, **index_errors}
             code = (
                 error.code
-                if isinstance(error, ServiceError) and error.code in SAFE_JOB_ERRORS
+                if isinstance(error, ServiceError) and error.code in safe_errors
+                else "INDEX_FAILED"
+                if indexing
                 else "REVIEW_FAILED"
             )
-            message = SAFE_JOB_ERRORS.get(
-                code, "The review could not complete. No partial findings were retained."
+            message = safe_errors.get(
+                code,
+                "Indexing could not complete; the previous generation remains available."
+                if indexing
+                else "The review could not complete. No partial findings were retained.",
             )
             await asyncio.to_thread(
-                self.store.finish,
+                store.finish,
                 identifier,
                 "interrupted" if self.stopping else "failed",
                 error_code="SERVICE_STOPPED" if self.stopping else code,

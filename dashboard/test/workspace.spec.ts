@@ -235,3 +235,38 @@ test('explicit local model selection, readiness and review use the shared provid
   await page.getByLabel('Review provider').selectOption('deterministic');
   await expect(page.getByRole('button', { name: 'Start deterministic review' })).toBeEnabled();
 });
+
+test('incremental index, file structure, parse limitations, refresh and confirmed clearing', async ({ page }) => {
+  const fixture = JSON.parse(await readFile('test-results/workspace.json', 'utf8'));
+  const source = 'import math\n\nclass Calculator:\n    def root(self, value):\n        return math.sqrt(value)\n';
+  await writeFile(path.join(fixture.first, 'sample.py'), source);
+  await signIn(page); await register(page, fixture.first, 'Index demo');
+  await page.getByRole('button', { name: 'Index', exact: true }).click();
+  await expect(page.getByText('No completed index yet. Start a refresh to extract Python structure.')).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh Python index', exact: true }).click();
+  await expect(page.getByText('1 stored files · 1 parsed · 0 reused · 2 symbols')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Indexed file metadata' }).getByRole('button', { name: /sample.py/ }).click();
+  await expect(page.getByRole('region', { name: 'Python file metadata' })).toContainText('Calculator.root');
+  await expect(page.getByRole('region', { name: 'Python file metadata' })).toContainText('math.sqrt');
+  await expect(page.getByText(/Current file freshness has not been checked/)).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh Python index', exact: true }).click();
+  await expect(page.getByText('1 stored files · 0 parsed · 1 reused · 2 symbols')).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'test-results/index-mobile.png', fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({ path: 'test-results/index-desktop.png', fullPage: true });
+  await writeFile(path.join(fixture.first, 'sample.py'), 'def broken(:\n');
+  await page.getByRole('button', { name: 'Refresh Python index', exact: true }).click();
+  await expect(page.getByText('Partial generation: inspect file skips and limitations.')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Indexed file metadata' }).getByRole('button', { name: /sample.py/ }).click();
+  await expect(page.getByText(/Python syntax could not be parsed/)).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Python file metadata' })).not.toContainText('Calculator.root');
+  await page.getByRole('button', { name: 'Clear index data', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Indexed file metadata' }).getByRole('button')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Clear index data', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm clear index data', exact: true }).click();
+  await expect(page.getByText('No completed index yet. Start a refresh to extract Python structure.')).toBeVisible();
+  expect(await readFile(path.join(fixture.first, 'sample.py'), 'utf8')).toBe('def broken(:\n');
+});

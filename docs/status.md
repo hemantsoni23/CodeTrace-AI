@@ -1,6 +1,29 @@
 # Current status
 
-**Stages 1–5 are implemented.** Stage **5A** adds the optional local-model provider and **5B** adds explicit model controls in both clients plus a documented real-model sample. Next is **6A: incremental AST indexing**, after owner testing/push. Provenance adapters, comparison and broader evaluation remain planned.
+**Stages 1–5 and checkpoint 6A are implemented.** 6A adds incremental saved-Python index jobs, metadata APIs/CLI and the dashboard Index page. Next is **6B: search and freshness-checked related review context**, after owner testing/push. Provenance adapters, comparison and broader evaluation remain planned.
+
+## Checkpoint 6A
+
+Backend **0.8.0/API 1/schema 5**, dashboard **0.5.0**, compatible extension **0.5.0**. Eight index operations bring the API to **36**. Schema 5 creates index job/generation/file/symbol tables without rebuilding review tables; upgrade backs up previous databases and preserves existing results, feedback, retention and idempotency. Review and index jobs share one transactional FIFO worker and combined 100-pending/1000-total capacity.
+
+Explicit refreshes index bounded tracked saved Python plus selected untracked paths. Content hashes and Python/extractor version avoid reparsing unchanged files. Functions, async functions, classes, lexical ranges/imports and syntactic call candidates are retained without full source, literals/docstrings/defaults or full ASTs. Candidate calls are not resolved dependencies. Skips, invalid syntax and truncation are disclosed. Rechecks precede atomic publication; failure/cancellation/interruption keeps the previous generation. Metadata is historical with freshness not checked, and no review/model context is retrieved from it yet.
+
+Verified locally on **30 November 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend suite | **148 passed**: prior regressions plus AST scope/decorator/lambda/comprehension/async extraction; incremental reuse/edit/delete/rename; explicit untracked/exclusions and non-UTF-8 Git metadata fixtures; file/total/metadata/deadline bounds; safe symlink-directory swaps; changed roots/inputs; idempotency/busy/cancel/retry; shared FIFO/capacity; shutdown/recovery; metadata privacy; schema-4 backup/model-history/feedback/key/retention preservation and actual CLI/restart/clear. |
+| Shared Git reader | **20 passed**. |
+| Dashboard unit/component | **29 passed**, including escaped metadata, generation identity checks, late-response abort, ambiguous-key reuse and retry with previous generation visible. |
+| Chromium workflows | **7 passed** against the real disposable backend. The new index flow checks initial/unchanged counts, functions/imports/calls, parse-error replacement, explicit clear confirm/cancel, source preservation and 390px layout bounds. Desktop/mobile screenshots inspected. |
+| Extension unit/navigation | **24 passed** against the regenerated compatible contract. |
+| Native SDK integration | Passed against backend 0.8.0: browser-cookie/editor identities/fingerprints, feedback, restart and removal parity. |
+| Installed native extension | Existing **0.5.0 VSIX passed** in an isolated VS Code 1.148.0 profile against the new backend: Chromium → restart → native job/finding/feedback parity, source navigation, synthetic model reader, source/index unchanged and backend survives editor exit. No new native index UI or real-model inference is claimed in 6A. |
+| Setup/contracts/build/lint | Locked **offline** uv update to 0.8.0 reused existing dependencies; no new dependency. Generated shared contracts, dashboard production build, editor compile, Ruff check/format and diff whitespace checks passed. |
+| Documentation | **30 Markdown files/links/fences, 25 JSON examples, all 36 API operations and 17 Mermaid diagrams checked.** README/API/setup/architecture/database/privacy/stages, 6A walkthrough and design decision updated. |
+| CI | Existing suites automatically include the new backend/component/browser checks. Hosted execution is not claimed. |
+
+The documented create-demo workflow was also exercised: two tracked files/two symbols, with 2 parsed on the first refresh and 2 reused on the second. Use the [6A walkthrough](stage-6a.md) to upgrade, run the two-file demo, inspect structure, verify unchanged-file reuse, select untracked inputs and test recovery/clear. Index data/history is managed separately from review retention. Parse/read/Git cancellation is cooperative; metadata is bounded and incomplete for dynamic Python. Backups can retain older metadata. Indexing is independent of model configuration; the user's separately installed Ollama/model was not changed or used by 6A validation. No project staging/commit/push occurred.
 
 ## Checkpoints 5A and 5B
 

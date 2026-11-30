@@ -209,3 +209,11 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .model-controls legend { font-size: .875rem; font-weight: 600; }
 .model-controls .check { max-width: none; }
 .model-controls select { width: 100%; }
+.index-overview, .index-files, .index-detail { padding: 1.5rem; min-width: 0; }
+.index-overview { margin-bottom: 1.5rem; }
+.index-workspace code, .index-detail, .index-job { overflow-wrap: anywhere; }
+.index-files nav { display: grid; gap: .5rem; margin-bottom: 1rem; }
+.index-files nav button { text-align: left; overflow-wrap: anywhere; min-width: 0; }
+.index-files nav span { display: block; font-size: .75rem; margin-top: .25rem; color: var(--muted); }
+.index-detail h3 { margin-top: 1.5rem; }
+.index-detail li { margin: .5rem 0; }

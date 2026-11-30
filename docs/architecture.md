@@ -75,11 +75,11 @@ Canonical workspace matching scans paginated registrations and requires the exac
 
 Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
 
-`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.5.0/API 1; backend 0.7.0 uses database schema 4. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.5.0/API 1; backend 0.8.0 uses database schema 5. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
 
 ## Current implementation: 4A review jobs
 
-The current service initialises schema 4, recovers lifecycle state, and starts one owned review worker before publishing readiness. API submission first captures a bounded scope fingerprint, then commits a queued job with normalized request metadata and optional hashed idempotency key. No raw source enters SQLite. A claim transaction permits one running review across repositories.
+The current service initialises schema 5, recovers review/index lifecycle state, and starts one shared job worker before publishing readiness. API submission first captures a bounded scope fingerprint, then commits a queued job with normalized request metadata and optional hashed idempotency key. No raw source enters SQLite. A claim transaction permits one running review or index job across repositories, selected by global FIFO order.
 
 ```mermaid
 flowchart TD
@@ -121,6 +121,26 @@ The worker selects a typed deterministic/local-model provider from persisted job
 
 HTTPX2 is promoted from the existing lock's test dependencies to runtime use, with environment proxies/redirects disabled and response limits. Source remains ephemeral except text the model may quote in validated findings. Schema 4 adds provider/options/stage-overlay columns without rebuilding tables. CLI/API submission/readiness, explicit dashboard/native model selection and compatible result readers are implemented. Readiness sends no source; source enters the runtime only in a submitted model job. Client configuration changes invalidate prior checks. The [5B walkthrough](stage-5b.md) and [sample report](model-verification.md) document the complete flow. See the [decision](decisions/0007-local-model-provider.md) and [walkthrough](stage-5a.md).
 
+## Current implementation: 6A Python index
+
+The indexing package extracts bounded functions, async functions, classes, imports and candidate call names from saved tracked files and explicitly selected untracked files. Definitions retain their lexical parent, decorator-inclusive range and definition line. Source hashes plus Python/extractor version enable cache reuse. UTF-8/parser failures, excluded paths, skips, bounds and truncation are visible; syntax names are not resolved dependencies.
+
+Schema 5 adds separate index jobs and current-generation/file/symbol tables. The existing worker uses transactional FIFO claims across both job tables, with one active job and shared capacity. A refresh reads through the registered root using bounded no-follow directory-relative reads, validates inputs again and atomically publishes only completed generations. Unchanged metadata rows remain, changed/removed paths are replaced, and failure/cancellation preserves the previous generation. Progress and clear/cancel/retry are exposed in the dashboard and CLI, with eight authenticated API operations.
+
+```mermaid
+flowchart LR
+    Dashboard["Dashboard Index page"] --> API["Authenticated index API"]
+    CLI["Index CLI commands"] --> API
+    API --> Queue["Shared FIFO review and index worker"]
+    Queue --> Reader["Registered root and bounded saved-file reads"]
+    Reader --> AST["AST metadata and content hashes"]
+    AST --> Validate["Input recheck and cancellation guard"]
+    Validate --> Store[("Atomic SQLite generation, files and symbols")]
+    Store --> API
+```
+
+Index generations are historical (`freshness: not_checked`), separate from review fingerprints. No model context is selected from them in 6A. Review-history retention excludes index jobs; index clear removes the repository's index metadata/history and refuses pending work. Backups are independent. See the [decision](decisions/0008-incremental-python-index.md) and [walkthrough](stage-6a.md). 6B adds search and source retrieval with explicit freshness checks.
+
 ## Target shared platform
 
 ```mermaid
@@ -145,7 +165,7 @@ The target diagram includes the implemented API/registry/dashboard/editor, revie
 
 The backend binds to `127.0.0.1` on a configurable port. A restrictive local token file authenticates non-browser requests. The dashboard is served from the same origin and exchanges the entered token for an HTTP-only, same-site cookie; state-changing requests require origin checks and CSRF protection. Tokens never belong in URLs, logs, or browser storage. Unauthenticated health exposes minimal readiness only; detailed health is authenticated. No wildcard CORS or arbitrary unregistered review paths are accepted.
 
-SQLite currently holds registrations, active selection, review jobs, and deterministic findings. Feedback and retention settings are present in schema 3. Future migrations add file/symbol index metadata, provenance evidence, and evaluation datasets/runs. Canonical roots stay local; source references use repository-relative paths. Full source, diffs, prompts, and transcripts are not retained by default. Future finding excerpts and metadata still require disclosure and deletion controls.
+SQLite holds registrations, active selection, review jobs/findings, feedback/retention and schema-5 file/symbol/index-job metadata. Future migrations add provenance evidence and evaluation datasets/runs. Canonical roots stay local; source references use repository-relative paths. Full source, diffs, prompts, and transcripts are not retained by default. Future finding excerpts and metadata still require disclosure and deletion controls.
 
 The dashboard will cover repository management, scoped diffs, jobs/findings, history/comparison, provenance, evaluation, and settings/data. Clients use the same typed contract and backend validation; neither reproduces review or attribution business logic. Indexing is incremental and bounded; related code is labelled as candidate context with selection reasons. A first review must not require whole-repository indexing.
 
@@ -154,7 +174,7 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 1. **2A–2B complete:** the backend, CLI, API/authentication, migrations, and repository registry exist. The backend reuses the engine package.
 2. **3A complete:** `dashboard/` provides the same-origin authentication/repository/change workflow.
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
-4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A next:** incremental indexing.
+4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B next:** search, retrieval and review-context integration.
 
 Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented; history comparison/evaluation/model functionality remains planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
 

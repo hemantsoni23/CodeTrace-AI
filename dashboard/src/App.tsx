@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiClient, ApiError, errorText, type Repository, type Status, type ReviewCreate } from './api';
 import { ChangesView } from './ChangesView';
 import { Registration } from './Registration';
+import { IndexPanel } from './IndexPanel';
 import { ReviewWorkspace } from './ReviewWorkspace';
 import { reviewIdFromHash } from './reviews';
 
@@ -74,7 +75,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
-  const [tab, setTab] = useState<'changes' | 'reviews'>('changes');
+  const [tab, setTab] = useState<'changes' | 'reviews' | 'index'>('changes');
   const [reviewDraft, setReviewDraft] = useState<ReviewCreate | null>(null);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const removal = useRef<HTMLDialogElement>(null);
@@ -153,10 +154,11 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
         window.history.replaceState(null, '', window.location.pathname); setReviewId(null); setReviewDraft(null); setActive(repository); setRegistering(false); await perform(load);
       }} /> : active ? <>
         <nav className="workspace-tabs" aria-label="Repository pages"><button aria-current={tab === 'changes' ? 'page' : undefined} onClick={() => setTab('changes')}>Changes</button>
-          <button aria-current={tab === 'reviews' ? 'page' : undefined} onClick={() => setTab('reviews')}>Reviews</button></nav>
+          <button aria-current={tab === 'reviews' ? 'page' : undefined} onClick={() => setTab('reviews')}>Reviews</button>
+          <button aria-current={tab === 'index' ? 'page' : undefined} onClick={() => setTab('index')}>Index</button></nav>
         {tab === 'changes' ? <ChangesView key={active.id} api={api} repository={active} onError={onError} onRemove={() => removal.current?.showModal()}
-          onReview={payload => { setReviewDraft(payload); setTab('reviews'); }} /> :
-          <ReviewWorkspace key={active.id} api={api} repository={active} draft={reviewDraft} jobId={reviewId} onDeleted={() => { setReviewId(null); window.history.replaceState(null, '', window.location.pathname); }} onOpenJob={openReview} onError={onError} />}
+          onReview={payload => { setReviewDraft(payload); setTab('reviews'); }} /> : tab === 'index' ?
+          <IndexPanel key={active.id} api={api} repository={active} onError={onError} /> : <ReviewWorkspace key={active.id} api={api} repository={active} draft={reviewDraft} jobId={reviewId} onDeleted={() => { setReviewId(null); window.history.replaceState(null, '', window.location.pathname); }} onOpenJob={openReview} onError={onError} />}
       </> :
         !busy && <section className="empty-workspace"><p className="eyebrow">Ready when you are</p><h1>A clear view of your changes.</h1>
           <p>Register a trusted local repository or choose one from the sidebar.</p>
@@ -164,7 +166,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
           <p className="footnote">Staged and unstaged scopes stay separate. Untracked source is read only when selected.</p></section>}
     </div>
     <dialog ref={removal} aria-labelledby="remove-heading" onCancel={event => { if (removing) event.preventDefault(); }}>
-      <h2 id="remove-heading">Remove {active?.name}?</h2><p>This removes the registration, its stored review jobs and findings, and clears its active selection. Repository files and Git state stay on disk.</p>
+      <h2 id="remove-heading">Remove {active?.name}?</h2><p>This removes the registration, its stored review jobs/findings and index metadata/jobs, and clears its active selection. Repository files and Git state stay on disk.</p>
       <p>Existing database backups may retain registration metadata.</p>
       <div className="actions"><button disabled={removing} onClick={() => removal.current?.close()}>Cancel</button>
         <button className="destructive" disabled={removing} onClick={() => void remove()}>{removing ? 'Removing…' : 'Remove registration'}</button></div>

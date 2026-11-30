@@ -1,6 +1,6 @@
 # Local database operations
 
-The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention and current schema **4** adds provider configuration and waiting-state metadata. Full source, diffs, prompts, raw exception text, and token values are not stored.
+The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention schema **4** added provider configuration and waiting-state metadata; current schema **5** adds index jobs and file/symbol/generation metadata. Full source, diffs, prompts, raw exception text, and token values are not stored.
 
 ## Schema and migration contract
 
@@ -10,13 +10,13 @@ The backend initialises `codetrace.sqlite3` in its configured private data direc
 - Startup checks SQLite integrity, migration records, required tables/columns, and foreign-key relationships. Corrupt files are preserved for deliberate recovery; no silent nonpersistent fallback exists.
 - Connections enable foreign keys and secure-delete. Mutations use bounded transactions; each operation closes its own connection. The private database is created with mode 0600 inside a user-owned 0700 directory.
 
-The registry stores a canonical root, display name, root/Git filesystem identity, exclusions/limits, and metadata timestamps. The selected repository references its registry row through a foreign key with `ON DELETE SET NULL`. Deletion removes that registration/configuration, clears a matching selection, and cascades its jobs/findings. No repository files or Git data are deleted. Backup copies retain older metadata until removed separately.
+The registry stores a canonical root, display name, root/Git filesystem identity, exclusions/limits, and metadata timestamps. The selected repository references its registry row through a foreign key with `ON DELETE SET NULL`. Deletion removes that registration/configuration, clears a matching selection, and cascades its review jobs/findings and index metadata/jobs. No repository files or Git data are deleted. Backup copies retain older metadata until removed separately.
 
 Root and Git metadata identity are checked again when reading. A missing/replaced directory stays listed as metadata but cannot be inspected until restored or explicitly re-registered. Git worktree metadata can legitimately be outside the worktree; its resolved identity is recorded, while source reads remain confined to the registered root.
 
 ## Upgrade from 2A
 
-Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 4. The access token remains valid. Browser sessions are recreated after restart.
+Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 5. The access token remains valid. Browser sessions are recreated after restart.
 
 ```sh
 backend/.venv/bin/codetrace-server stop --data-dir /tmp/codetrace-stage2a
@@ -71,3 +71,15 @@ Age/count retention is opt-in and global; the worker prunes at startup and perio
 Backend 0.7.0 uses an additive migration: provider defaults to deterministic; nullable provider-options JSON holds explicit local-model configuration; a nullable provider-stage overlay records waiting_for_model. Existing generic stage values remain valid. The API exposes the effective stage, and completion/recovery clear the overlay. No history tables are rebuilt. Existing backups, transactional rollback and identity/foreign-key checks apply; prior jobs/findings/ratings/retry links/idempotency keys remain intact.
 
 Provider/result metadata is retained, while raw prompts/responses/thinking and dedicated source/diff snapshots are not. Validated model finding text can quote source, so it is covered by existing history deletion/retention and independent backup disclosure. Retry preserves provider options and captures fresh saved inputs. See the [5A walkthrough](stage-5a.md).
+
+## Schema 5 Python index
+
+Backend 0.8.0 creates `index_jobs`, `repository_indexes`, `indexed_files` and `indexed_symbols`, with foreign keys, queue/repository indexes and a symbol-name lookup index. The migration only creates new tables/indexes; existing review constraints, records, results, feedback, retention and keys remain. A schema-4 database receives a private pre-upgrade backup, with the existing transactional rollback and startup validation.
+
+`index_jobs` retains explicit options/exclusions, status/stage/progress, retry links, hashed idempotency keys and safe result/error metadata. Both job tables share transactional FIFO claims, one running worker and a combined 100-pending/1000-total cap. Review-history retention acts on review jobs only; index clear is separate.
+
+`indexed_files` stores repository-relative path, source hash, extractor version, summary, imports and syntactic call candidates; `indexed_symbols` stores bounded function/class names and ranges. No full source, comments, literal/default values, docstrings or ASTs are retained. UTF-8 names and paths can still be sensitive metadata. The source is the saved worktree, not a staged review snapshot.
+
+A candidate generation is built in memory. On completion, one transaction removes obsolete paths, replaces changed metadata, retains unchanged rows, publishes the generation and finishes the job. Foreign keys cascade obsolete symbols. Failure/cancellation/interruption preserves the old generation. Queued jobs resume with then-current saved files; running jobs are interrupted on restart. Stored generations are historical; no watcher/live freshness guarantee exists.
+
+Index clear refuses pending jobs, then deletes that repository's metadata/generation/finished index jobs and keys. Review results/ratings and source/Git state stay intact. Removing a registration cascades both metadata families. Backup restoration restores the metadata and jobs recorded in that backup; backups are not erased by normal clear/history operations. See [6A walkthrough](stage-6a.md) and [API reference](api.md).

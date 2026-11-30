@@ -66,7 +66,7 @@ class DashboardTests(unittest.TestCase):
         schema = self.client.get(
             "/api/v1/schema", headers={"Authorization": f"Bearer {'a' * 43}"}
         ).json()
-        self.assertEqual(len(schema["paths"]), 21)
+        self.assertEqual(len(schema["paths"]), 27)
         self.assertNotIn("/", schema["paths"])
 
     def test_symlinked_index_is_not_served(self):
