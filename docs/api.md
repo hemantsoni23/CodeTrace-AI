@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **7B.1**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 45 API operations, including history, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **7C.1**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 46 API operations, including history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **7B.1**
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.12.0` |
+| Service version | `0.13.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -88,6 +88,7 @@ All paths below are relative to `http://127.0.0.1:8765` unless the port is overr
 | GET | `/api/v1/repositories/{repository_id}/diff` | 200 | Bounded source snapshots and diff/hunks. |
 | POST | `/api/v1/providers/local-model/inspect` | 200 | Inspect explicit local runtime/model readiness without repository code. |
 | POST | `/api/v1/reviews` | 202 | Capture a scope and persist a queued deterministic review. |
+| GET | `/api/v1/reviews/compare` | 200 | Compare two completed saved runs from one repository registration. |
 | GET | `/api/v1/jobs` | 200 | Paginated job metadata, optionally filtered. |
 | DELETE | `/api/v1/jobs` | 200 | Clear finished history globally or for one repository. |
 | DELETE | `/api/v1/jobs/{job_id}` | 200 | Delete one finished review and dependent data. |
@@ -139,10 +140,10 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.12.0",
+  "service_version": "0.13.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
-  "capabilities": ["adapter_inspection", "provenance", "context", "search", "indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
+  "capabilities": ["comparison", "adapter_inspection", "provenance", "context", "search", "indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
   "database": "ready",
   "schema_version": 7,
   "registered_repositories": 1,
@@ -1307,7 +1308,7 @@ The example request file must contain the `{event: ...}` wrapper. CLI `provenanc
 
 ## Standalone Codex validation lab (7B.2 preparation)
 
-Backend package **0.12.0** also installs `codetrace-codex-lab`. This is an offline experimental CLI, with **no HTTP address, service token, database migration or new API operation**. The API remains **45 operations/36 paths**, and its assessment still reports capture unsupported/disabled. The lab does not ingest events into the backend or enable production attribution.
+Backend package **0.12.0** introduced `codetrace-codex-lab`. This is an offline experimental CLI, with **no HTTP address, service token, database migration or new API operation**. The current API has **46 operations/37 paths** including 7C.1 comparison; its adapter assessment still reports capture unsupported/disabled. The lab does not ingest events into the backend or enable production attribution.
 
 | Command | Input | Output / failure behavior |
 | --- | --- | --- |
@@ -1318,3 +1319,90 @@ Backend package **0.12.0** also installs `codetrace-codex-lab`. This is an offli
 At most **100 observations** are retained. Each snapshot reads at most **64 KiB + 1 byte** from the fixed regular, single-link UTF-8 `sample.py`; symlinks, hardlinks, nonregular files, changed reads, unsupported encoding and oversized files have no content hash. Root identity is bound when preparing the lab. File content is transient; there are no stored diffs/ranges. Raw command/output/transcript fields and unhashed IDs are discarded. Hashes are correlation/content identifiers, not encryption or process attestation.
 
 Pair statuses are `incomplete`, `ambiguous`, `file_unavailable`, `fingerprint_changed` and `fingerprint_unchanged`. A pair is ambiguous for reordered phases, duplicate phases, changed tool/model metadata or overlapping invocations. Fingerprint changes are observations between callbacks; neither tool success nor exclusive responsibility is inferred. Missing response/model metadata is not reconstructed. Current-file equality cannot prove continuous edit history or rule out an edit followed by undo. See the [lab guide](stage-7b-2.md) for explicit proposal review, activation approval, normal hook trust and owned-file cleanup.
+
+## Saved-run comparison (7C.1)
+
+Backend **0.13.0/API 1/schema 7** adds one authenticated read operation, bringing the API to **46 operations/37 paths**. No comparison job, database migration or model/agent invocation is created. Existing clients remain compatible; dashboard/native comparison controls follow in 7C.2.
+
+### GET /api/v1/reviews/compare
+
+**Address:** `http://127.0.0.1:8765/api/v1/reviews/compare`.
+
+**Authentication:** bearer token or same-origin browser session. Cookie requests require the existing Origin rules; GET needs no CSRF header. **Body:** none. **Query:**
+
+| Parameter | Required | Constraint |
+| --- | --- | --- |
+| `baseline_id` | Yes | Saved completed review UUID. Baseline is the caller-selected reference, not necessarily the older timestamp. |
+| `candidate_id` | Yes | A distinct saved completed review UUID from the same repository registration. |
+
+```sh
+curl --fail-with-body --get --header @"$api_auth_file" \
+  --data-urlencode "baseline_id=$baseline_id" \
+  --data-urlencode "candidate_id=$candidate_id" \
+  "$api_base/reviews/compare"
+```
+
+CLI equivalent:
+
+```sh
+backend/.venv/bin/codetrace-server jobs compare "$baseline_id" "$candidate_id" --data-dir /tmp/codetrace-demo-state
+```
+
+**Response 200:** `ReviewComparison`, with these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `computed_at` | UTC timestamp of this transient calculation; no persisted comparison ID. |
+| `candidate_only` | Always true: these are finding candidates, not verified introductions/fixes. |
+| `matching_version` / `matching_fields` | `exact_location_title_v1` and its ordered tuple fields. |
+| `baseline` / `candidate` | Full original ReviewJob objects, including result/findings. See GET /jobs/{job_id}; includes scopes, paths, hashes/base reference, limits/exclusions, requested provider/context, actual model/digest/runtime, context selection, coverage/skips, limitations and historical freshness. |
+| `input_differences` | Changed saved fields among scope, paths, snapshot_hash, base_ref, limits and exclusions. Empty does not establish an atomic or continuous source history. |
+| `configuration_differences` | Changed request.provider/local_model/context or result.provider/model/model_digest/runtime_version/rule_ids/context_scope/context_selection. Context metadata can differ despite the same requested mode. |
+| `counts` | Original baseline_findings/candidate_findings totals, plus numbers of added/resolved/persisting/ambiguous **groups**. Duplicate groups may contain multiple findings. |
+| `groups` | Ordered exact-key groups: match_key SHA-256, status, baseline_finding_ids and candidate_finding_ids. IDs refer to the corresponding original result. At most 200 groups/100 findings per run. |
+| `warnings` | Fixed matching/interpretation limits plus input, configuration, omitted-check and stale/unknown-completion disclosures where relevant. Original result limitations/skips remain in each run. |
+
+Selected fields from an illustrative response (computed_at, matching_fields, warnings and the full original baseline/candidate jobs omitted here):
+
+```json
+{
+  "candidate_only": true,
+  "matching_version": "exact_location_title_v1",
+  "input_differences": ["snapshot_hash"],
+  "configuration_differences": [],
+  "counts": {
+    "baseline_findings": 1,
+    "candidate_findings": 0,
+    "added": 0,
+    "resolved": 1,
+    "persisting": 0,
+    "ambiguous": 0
+  },
+  "groups": [{
+    "match_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "status": "resolved",
+    "baseline_finding_ids": ["11111111-1111-4111-8111-111111111111"],
+    "candidate_finding_ids": []
+  }]
+}
+```
+
+Matching uses exact rule_id, rule_version, path, side, line_start, line_end, category, severity and title after Unicode casefolding and whitespace splitting/joining. There is no Unicode compatibility normalization or fuzzy/line-shift/rename matching. IDs, stored snapshot-bound finding fingerprints, explanation/evidence/actions, model identity, feedback and source labels are excluded. Matching coordinates/titles across different source snapshots can coincide without describing the same issue. A changed title/range/category/severity can become one added plus one resolved candidate. Duplicate keys on either side are ambiguous even when the other side is empty; no arbitrary pairing or deduplication occurs. Group order follows the tuple; finding-ID lists are sorted.
+
+The service reads both runs and findings in one SQLite read transaction. It never reads current files, Git, labels or a model; a missing current repository root does not prevent historical comparison. Different scopes/policies/providers/context are allowed and disclosed, not silently treated as controlled experiments. Original completion freshness is historical; opening current evidence still requires the usual scope/hash checks. The response can contain source quoted in retained model prose. Fewer findings or a resolved group is not proof of quality improvement, correctness, a fix or authorship.
+
+**Bounds/errors:**
+
+| Status | Code / reason |
+| --- | --- |
+| 401 / 403 | Existing authentication/session/Origin protections. |
+| 422 | Missing/malformed UUID query values. |
+| 404 | JOB_NOT_FOUND: either review was deleted, pruned or never existed. |
+| 409 | COMPARISON_SAME_RUN: identical IDs. |
+| 409 | COMPARISON_NOT_COMPLETED: either run is queued/running/failed/cancelled/interrupted or has no retained result. |
+| 409 | COMPARISON_REPOSITORY_MISMATCH: different repository registration IDs. |
+| 409 | COMPARISON_LIMIT: over 100 retained findings in a run; no truncation/partial counts. |
+| 409 | COMPARISON_UNAVAILABLE: incompatible/corrupt retained result or a finding bound to a different snapshot. |
+| 413 | RESPONSE_TOO_LARGE: serialized response exceeds 4 MiB; no partial comparison. |
+
+Common service/database errors follow existing safe envelopes. Comparisons do not change jobs, labels, feedback, retention or keys and are not persisted. A returned comparison is a historical copy; later reads fail after deletion. The CLI uses the same API and a 4 MiB response bound, exits 0 on success and 1 with a safe code on failure. See the [7C.1 walkthrough](stage-7c-1.md) and [decision](decisions/0013-historical-candidate-comparison.md).

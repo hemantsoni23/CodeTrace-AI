@@ -1,6 +1,25 @@
 # Current status
 
-**Stages 1–6, checkpoint 7A and substage 7B.1 are implemented locally. 7B.2 preparation is implemented; live validation awaits explicit configuration approval.** A standalone disposable lab can collect bounded supplied pre/post metadata and one synthetic file's hashes. No active hook or real agent/model session was run. 7C comparison and Stage 8 evaluation remain planned; the production adapter remains unsupported/disabled.
+**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1 are implemented locally.** 7C.1 adds saved-run comparison through API/CLI. **7C.2 client controls and finding filters are next.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint. Stage 8 evaluation remains planned.
+
+## Checkpoint 7C.1
+
+Backend **0.13.0/API 1/schema 7**, dashboard/extension **0.8.0**. One new authenticated read operation brings the API to **46 operations/37 paths**. `codetrace-server jobs compare BASELINE_UUID CANDIDATE_UUID` uses that API. Two distinct completed runs from the same repository registration are loaded in one database read transaction, including their bounded findings. There is no migration, dependency change, comparison persistence, source/Git/label read or model call.
+
+The report contains both original runs, exact candidate groups and saved input/reviewer/context differences. A separate versioned key avoids treating snapshot-bound finding fingerprints as cross-run identities. Exact rule/version/path/side/range/category/severity and normalized title match; moved/renamed/rewritten candidates do not. Duplicate keys remain ambiguous. Added/resolved/persisting are candidate-presence labels, not bug/fix/semantic-equivalence verdicts. Group counts, original finding totals, coverage/skips and historical freshness remain distinct; there are no quality, accuracy or authorship scores.
+
+Verified locally on **1 December 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend regression suite | **208 passed**, including **12 new comparison tests**: snapshot-independent matching, normalized title/prose changes, exact identity differences, duplicates, empty/skipped/stale/configuration disclosures; actual API immutability/auth/Origin/validation; successful-run and same-registration guards; unavailable source; corrupted/oversized/mismatched results and bounded responses; coherent history-deletion race; actual CLI/restart/deletion behavior. |
+| Existing client compatibility | **1 editor SDK integration test passed** against backend 0.13.0. Production dashboard TypeScript/Vite build and extension compile passed against the regenerated shared contract. No new browser/native comparison UI is claimed. |
+| Setup/contracts/lint | Offline lock/sync used cached dependencies; only backend version changed. Shared contract, Ruff check/format and whitespace checks passed. No VSIX version/package change was needed for this API/CLI checkpoint. |
+| Documented demo | create-demo --review produced PY001 quantities.py:4–5; repeated runs yielded one persisting candidate. The exact guide edit removed that warning; comparison yielded one resolved/reversed-added candidate and disclosed snapshot differences. Comparisons preserved all source/Git files and made no model/hook call. |
+| Documentation | **41 Markdown files/links/fences, 38 JSON examples, all 46 API operations and 31 Mermaid diagrams checked.** README/API/setup/architecture/database/privacy/stages, [walkthrough](stage-7c-1.md) and [decision](decisions/0013-historical-candidate-comparison.md) updated. |
+| Scope | Existing history filters remain available. Comparison controls and finding filters in dashboard/native clients are 7C.2; real Codex capture still needs explicit opt-in and no hook was enabled. No new real-model evaluation or hosted CI claim. |
+
+Use the [7C.1 walkthrough](stage-7c-1.md) for model-free testing. Stop for owner testing/push before 7C.2. The pending 7B.2 activation question was not interpreted as authorization by the general request to move stages. No project staging/commit/push occurred.
 
 ## Checkpoint 7B.2 preparation
 
@@ -300,7 +319,7 @@ Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lo
 
 ## Environment and limitations
 
-Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.12.0 with API version 1 and database schema 7; dashboard/extension are 0.8.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.13.0 with API version 1 and database schema 7; dashboard/extension are 0.8.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.

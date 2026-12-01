@@ -364,6 +364,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reviews/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare Reviews */
+        get: operations["compare_reviews_api_v1_reviews_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repositories/{repository_id}/index": {
         parameters: {
             query?: never;
@@ -839,6 +856,35 @@ export interface components {
         /** CodexHookInspectionCreate */
         CodexHookInspectionCreate: {
             event: components["schemas"]["CodexHookInput"];
+        };
+        /** ComparisonCounts */
+        ComparisonCounts: {
+            /** Baseline Findings */
+            baseline_findings: number;
+            /** Candidate Findings */
+            candidate_findings: number;
+            /** Added */
+            added: number;
+            /** Resolved */
+            resolved: number;
+            /** Persisting */
+            persisting: number;
+            /** Ambiguous */
+            ambiguous: number;
+        };
+        /** ComparisonGroup */
+        ComparisonGroup: {
+            /** Match Key */
+            match_key: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "added" | "resolved" | "persisting" | "ambiguous";
+            /** Baseline Finding Ids */
+            baseline_finding_ids: string[];
+            /** Candidate Finding Ids */
+            candidate_finding_ids: string[];
         };
         /** ContextItem */
         ContextItem: {
@@ -1985,6 +2031,39 @@ export interface components {
             max_age_days: number | null;
             /** Max Terminal Jobs */
             max_terminal_jobs: number | null;
+        };
+        /** ReviewComparison */
+        ReviewComparison: {
+            /**
+             * Computed At
+             * Format: date-time
+             */
+            computed_at: string;
+            /**
+             * Candidate Only
+             * @default true
+             * @constant
+             */
+            candidate_only: true;
+            /**
+             * Matching Version
+             * @default exact_location_title_v1
+             * @constant
+             */
+            matching_version: "exact_location_title_v1";
+            /** Matching Fields */
+            matching_fields: string[];
+            baseline: components["schemas"]["ReviewJob"];
+            candidate: components["schemas"]["ReviewJob"];
+            /** Input Differences */
+            input_differences: string[];
+            /** Configuration Differences */
+            configuration_differences: string[];
+            counts: components["schemas"]["ComparisonCounts"];
+            /** Groups */
+            groups: components["schemas"]["ComparisonGroup"][];
+            /** Warnings */
+            warnings: string[];
         };
         /** ReviewCreate */
         ReviewCreate: {
@@ -5900,6 +5979,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryDeletion"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    compare_reviews_api_v1_reviews_compare_get: {
+        parameters: {
+            query: {
+                baseline_id: string;
+                candidate_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewComparison"];
                 };
             };
             /** @description Bad Request */

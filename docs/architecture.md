@@ -75,7 +75,7 @@ Canonical workspace matching scans paginated registrations and requires the exac
 
 Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
 
-`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.8.0/API 1; backend 0.12.0 uses database schema 7. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.8.0/API 1; backend 0.13.0 uses database schema 7. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
 
 ## Current implementation: 4A review jobs
 
@@ -235,6 +235,26 @@ Callbacks are synchronous with a five-second proposed timeout, emit no decisions
 
 No production event-store guard, source-label resolution, job/index pipeline, HTTP route or client behavior changes. This tool prepares evidence collection; it cannot mark live validation complete or promote itself to a supported adapter. See the [decision](decisions/0012-isolated-codex-validation-lab.md) and [7B.2 guide](stage-7b-2.md).
 
+## Current implementation: 7C.1 saved-run comparison
+
+An authenticated read endpoint delegates to ComparisonService, loading both completed runs and at most 100 findings per run in one SQLite read transaction. Deletion/retention races yield a coherent historical read or an unavailable run, never two separately fetched generations. Distinct IDs and the same repository registration are required; no filesystem, Git, provenance-label or model call is made. The response includes both immutable original runs, so their scopes, hashes, policy, requested/effective context, skips, completion freshness and provider/model metadata remain inspectable.
+
+Stored finding fingerprints include snapshot identity. The comparison therefore uses a separate versioned exact tuple: rule/version/path/side/start/end/category/severity and casefolded whitespace-collapsed title. IDs, stored fingerprints, prose/evidence/actions, feedback and reviewer model are excluded. One-to-one keys persist; keys present on one side are candidate additions/resolutions; duplicates on either side remain ambiguous. No line movement, rename or semantic matching is attempted. Counts describe groups and original finding totals, not measured quality or authorship.
+
+```mermaid
+flowchart TD
+    Read["Read both completed runs in one transaction"] --> Check["Same registration and bounded compatible results"]
+    Check --> Inputs["Disclose saved input and configuration differences"]
+    Check --> Keys["Versioned exact candidate keys"]
+    Keys --> Ambiguous["Duplicate keys stay ambiguous"]
+    Keys --> Groups["Added, resolved and persisting candidates"]
+    Inputs --> Output["Bounded ephemeral API or CLI response"]
+    Ambiguous --> Output
+    Groups --> Output
+```
+
+No comparison is persisted and schema 7 is unchanged. Oversized/incompatible results fail without partial counts. Source quoted in retained model findings may appear in the response, just as in original job reads. Evidence is historical and requires the existing scope/hash checks before opening current source. Client comparison controls and finding filters follow in 7C.2. Live Codex validation remains separately pending; see the [decision](decisions/0013-historical-candidate-comparison.md) and [guide](stage-7c-1.md).
+
 ## Target shared platform
 
 ```mermaid
@@ -270,7 +290,7 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
 4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B complete:** search, checked source and optional AST/related review context. **7A complete:** explicit source labels, evidence views and fixture contracts. **7B.1 complete:** dated Codex capability assessment and noncapturing example inspector. **7B.2 preparation implemented:** isolated validation lab; live activation and capture validation await configuration opt-in.
 
-Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented; history comparison/real adapters/evaluation functionality remains planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
+Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented. **7C.1** adds saved-run comparison through the API/CLI; client comparison controls, real adapters and evaluation remain planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
 
 These boundaries reduce accidental path escape and execution through common Git integrations; they do not make trusted local tooling into a sandbox. Concurrent filesystem changes remain a limitation.
 

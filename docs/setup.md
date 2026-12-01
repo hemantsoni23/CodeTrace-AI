@@ -18,7 +18,7 @@ The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkt
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.12.0 uses schema 7. An existing schema-1–6 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.13.0 uses schema 7. An existing schema-1–6 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -115,3 +115,7 @@ The [7B.1 walkthrough](stage-7b-1.md) covers the model-free demo and [capability
 Backend **0.12.0** adds a separate experimental CLI; schema 7 and the existing clients remain compatible. After backend setup, run `backend/.venv/bin/codetrace-codex-lab prepare /tmp/codetrace-codex-lab` with a new directory. This only creates a synthetic workspace, private metadata/database and inactive proposed-hooks.json. It starts no service/agent/model and writes no active hook. Use `report --lab DIRECTORY` to inspect the empty lab or metadata from explicitly supplied test input.
 
 Follow the [7B.2 guide](stage-7b-2.md) before considering activation. Live validation is pending a concrete owner-approved configuration and ordinary Codex review/trust. The collector watches only sample.py; it is not a production adapter, API collector or repository scanner. A normal Codex session has its own account, model and retention behavior; it is separate from CodeTrace's local review runtime. No global settings need modification for the proposed project-local experiment.
+
+## Saved-run comparison
+
+Backend **0.13.0** adds `codetrace-server jobs compare BASELINE_UUID CANDIDATE_UUID --data-dir DIRECTORY` and authenticated GET /api/v1/reviews/compare. Both runs must be completed, distinct and from the same repository registration. An existing schema-7 database needs no migration. Comparison reads retained results only and works with unavailable current source; deleted history cannot be compared. A model and active Codex hooks are unnecessary. Follow the [7C.1 guide](stage-7c-1.md) for the model-free demo, request/response interpretation and matching limits. Dashboard/native comparison UI follows in 7C.2.

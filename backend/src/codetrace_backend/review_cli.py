@@ -51,6 +51,13 @@ def add_commands(commands, common):
         "jobs", help="Inspect persisted review jobs and request cancel/retry"
     )
     job_actions = jobs.add_subparsers(dest="job_action", required=True)
+    comparison = job_actions.add_parser(
+        "compare",
+        parents=[common],
+        help="Compare two completed saved runs; no current source or model call",
+    )
+    comparison.add_argument("baseline_id", type=UUID)
+    comparison.add_argument("candidate_id", type=UUID)
     listing = job_actions.add_parser("list", parents=[common])
     listing.add_argument("--repository-id", type=UUID)
     listing.add_argument(
@@ -157,6 +164,15 @@ def execute(client, args) -> dict:
                 "local_model": options,
                 "context": {"mode": args.context_mode, "max_related_files": args.max_related_files},
             },
+        )
+    if args.job_action == "compare":
+        return client.request(
+            "GET",
+            "/api/v1/reviews/compare?"
+            + urlencode(
+                {"baseline_id": str(args.baseline_id), "candidate_id": str(args.candidate_id)}
+            ),
+            response_limit=4 * 1024 * 1024,
         )
     if args.job_action == "list":
         query = {"limit": args.limit, "offset": args.offset}

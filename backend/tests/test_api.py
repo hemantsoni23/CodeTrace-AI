@@ -41,6 +41,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(
             status.json()["capabilities"],
             [
+                "comparison",
                 "adapter_inspection",
                 "provenance",
                 "context",

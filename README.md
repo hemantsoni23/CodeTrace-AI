@@ -2,7 +2,7 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental indexing, filename/symbol/identifier search, checked source excerpts, and explainable AST/related context are available. Preview context without a model, then explicitly select it for local-model reviews. Explicit snapshot-bound human/AI self-report labels and evidence views are available. A dated Codex capability assessment and metadata-only hook-example inspection are available. Live capture, comparison, and evaluations remain planned.
+**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental indexing, filename/symbol/identifier search, checked source excerpts, and explainable AST/related context are available. Preview context without a model, then explicitly select it for local-model reviews. Explicit snapshot-bound human/AI self-report labels and evidence views are available. A dated Codex capability assessment and metadata-only hook-example inspection are available. Compare completed saved runs through the API/CLI with disclosed matching limits. Live capture, client comparison controls, and evaluations remain planned.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
@@ -106,7 +106,7 @@ flowchart TD
 
 **Stage 5 is implemented.** Choose the default offline deterministic reviewer or an explicitly selected local model. The dashboard lists installed models after local-only confirmation and requires a selected-model readiness check. VS Code provides **CodeTrace: Start Local Model Review**, with runtime, confirmation, model and scope prompts. CLI/API use the same persistent jobs, safe failure states and validated evidence. No provider fallback occurs.
 
-Backend **0.12.0**, API **1**, schema **7**; dashboard **0.8.0**, extension **0.8.0**. Schema upgrades preserve history with a private backup; 0.11.0 → 0.12.0 needs no migration. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
+Backend **0.13.0**, API **1**, schema **7**; dashboard **0.8.0**, extension **0.8.0**. Schema upgrades preserve history with a private backup; 0.12.0 → 0.13.0 needs no migration. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
 
 An initial **Qwen2.5-Coder 7B** sample on an M4/24 GB Mac completed four tiny reviews in about **8–10 seconds** each. It identified intended issues but also produced a false positive and misleading categories. See the [configuration, exact examples and manual judgment](docs/model-verification.md). Suggestions require review; this sample is not an accuracy benchmark.
 ```mermaid
@@ -126,7 +126,7 @@ flowchart TD
 
 ## Inspect Python structure
 
-Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. **6B completes Stage 6** with search, checked source, and optional review context. Current versions: backend **0.12.0/API 1/schema 7**, dashboard/extension **0.8.0**.
+Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. **6B completes Stage 6** with search, checked source, and optional review context. Current versions: backend **0.13.0/API 1/schema 7**, dashboard/extension **0.8.0**.
 
 ```sh
 backend/.venv/bin/codetrace-server index start "$repo_id" --data-dir /tmp/codetrace-stage6a
@@ -173,7 +173,7 @@ flowchart TD
     Model --> History["Retain context references, no raw prompt or source"]
 ```
 
-Refresh older indexes after upgrading to populate identifier terms. Search is bounded metadata retrieval with heuristic scores; candidate relationships do not resolve Python dependencies. Related source is context, and cannot be used as a finding location. Model suggestions can still be wrong. See the [API reference](docs/api.md) for all **45 operations** and [6B guide](docs/stage-6b.md) for commands and expected results.
+Refresh older indexes after upgrading to populate identifier terms. Search is bounded metadata retrieval with heuristic scores; candidate relationships do not resolve Python dependencies. Related source is context, and cannot be used as a finding location. Model suggestions can still be wrong. See the [API reference](docs/api.md) for all **46 operations** and [6B guide](docs/stage-6b.md) for commands and expected results.
 
 ## Label the source of a change
 
@@ -211,6 +211,28 @@ flowchart LR
 ```
 
 **7B.2 preparation** adds `codetrace-codex-lab`, a disposable one-file validation tool. `prepare` creates an inactive hook proposal outside existing Git workspaces; `collect` retains bounded file hashes and correlation metadata; `report` exposes missing, duplicate, reordered or overlapping observations. Nothing is imported into the backend. The [7B.2 guide](docs/stage-7b-2.md) describes the exact recording method, proposed configuration and scoped cleanup. **Live validation is pending explicit configuration approval and normal Codex hook trust.** Recorded file/line attribution is not claimed.
+
+## Compare saved review runs
+
+Checkpoint **7C.1** adds an authenticated API and CLI comparison of two completed runs from the same repository registration:
+
+```sh
+backend/.venv/bin/codetrace-server jobs compare '<baseline UUID>' '<candidate UUID>' --data-dir /tmp/codetrace-demo-state
+```
+
+The report includes both historical runs, candidate added/resolved/persisting groups, ambiguous duplicates, and saved input/reviewer/context differences. It reads no current source, invokes no model and persists no comparison. Exact rule/path/range/category/severity and normalized-title matching is deliberately limited: moved lines, renamed files and reworded suggestions do not match. “Resolved” means absent from the candidate result; it does not verify a fix. Counts are not code-quality or authorship scores. Dashboard/native comparison controls follow in **7C.2**; existing history filters remain available.
+
+```mermaid
+flowchart LR
+    Baseline["Saved baseline run"] --> Read["One authenticated history read"]
+    Candidate["Saved candidate run"] --> Read
+    Read --> Group["Exact candidate keys, duplicates ambiguous"]
+    Read --> Differences["Snapshot, policy and reviewer differences"]
+    Group --> Report["Comparison report with matching limits"]
+    Differences --> Report
+```
+
+Use the [7C.1 walkthrough](docs/stage-7c-1.md) for a model-free demo. Live Codex capture remains disabled; the separate 7B.2 experiment still awaits explicit configuration approval.
 
 ## Architecture roadmap
 
@@ -407,7 +429,7 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | 4 | Persistent review jobs, offline findings, shared history and feedback | 4A–4C complete: shared deterministic reviews, history, feedback, retention/deletion. |
 | 5 | Optional validated local-model review | 5A–5B complete: validated provider, all-client controls and a documented real-model sample. |
 | 6 | Incremental indexing and explainable related-context retrieval | 6A–6B complete: index jobs, search, checked source and optional AST/related review context. |
-| 7 | Source evidence, opt-in provenance adapter, and run comparison | 7A/7B.1 complete. 7B.2 validation lab prepared; live validation awaits configuration opt-in. |
+| 7 | Source evidence, opt-in provenance adapter, and run comparison | 7A/7B.1/7C.1 implemented. 7B.2 live validation awaits configuration opt-in; 7C.2 comparison clients next. |
 | 8 | Labelled evaluation jobs, dashboard comparisons, and hardening | Planned. |
 | 9 | Accessible clients, fresh installation/upgrade, documentation, and demo | Planned. |
 

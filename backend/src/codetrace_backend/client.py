@@ -45,6 +45,11 @@ class LocalClient:
                 error = payload.get("error", {})
                 code = error.get("code") if isinstance(error, dict) else None
                 allowed = {
+                    "COMPARISON_SAME_RUN",
+                    "COMPARISON_NOT_COMPLETED",
+                    "COMPARISON_LIMIT",
+                    "COMPARISON_UNAVAILABLE",
+                    "COMPARISON_REPOSITORY_MISMATCH",
                     "HOOK_WORKSPACE_MISMATCH",
                     "HOOK_EXAMPLE_TOO_LARGE",
                     "LABEL_TARGET_INVALID",

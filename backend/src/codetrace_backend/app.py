@@ -14,6 +14,7 @@ from starlette.middleware import Middleware
 from . import __version__
 from .auth import COOKIE_NAME, AuthManager, BrowserSession
 from .boundary import RequestBoundary, error_response
+from .comparison import ComparisonService, comparison_router
 from .config import Settings
 from .dashboard import mount_dashboard
 from .errors import ServiceError
@@ -168,6 +169,7 @@ def create_app(
             instance_id=instance,
             uptime_seconds=max(0, int(time.monotonic() - started)),
             capabilities=[
+                "comparison",
                 "adapter_inspection",
                 "provenance",
                 "context",
@@ -258,6 +260,7 @@ def create_app(
     app.include_router(repository_router(repositories, authenticate, authenticate_write))
     app.include_router(review_router(reviews, authenticate, authenticate_write))
     app.include_router(history_router(HistoryStore(database), authenticate, authenticate_write))
+    app.include_router(comparison_router(ComparisonService(database), authenticate))
     app.include_router(index_router(indexes, authenticate, authenticate_write))
     app.include_router(
         provenance_router(
