@@ -30,3 +30,14 @@ test('local model findings retain explicit provider/model identity and validated
   assert.match(reviewText(job), /Model: fixture-code:1/);
   assert.throws(() => validateJob({ ...job, result: { ...job.result, model: 'another-model' } }, job.repository_id));
 });
+
+test('context metadata remains separate from finding evidence and is rendered without retained source', () => {
+  const model = { model: 'fixture-code:1', runtime_url: 'http://127.0.0.1:11434', local_only: true as const, timeout_seconds: 90, max_context_bytes: 8192 };
+  const selection = { requested: 'related' as const, effective: 'related' as const, input_bytes: 1024, related_files: 1, generation_id: reviewJob.id, items: [{ path: 'helpers.py', content_hash: 'c'.repeat(64), source_scope: 'saved_worktree' as const, role: 'related_candidate' as const, line_start: 1, line_end: 2, reasons: ['Identifier overlap'], truncated: false, generation_id: reviewJob.id }], skipped: [], limitations: ['Candidates are unresolved.'] };
+  const job = { ...reviewJob, provider: 'local_model' as const, local_model: model, context: { mode: 'related' as const, max_related_files: 3 }, result: { ...reviewJob.result!, provider: 'local_model' as const, model: model.model, context_selection: selection, context_stale_at_completion: false, findings: [{ ...finding, rule_id: 'LLM001' as const }] } };
+  validateJob(job, job.repository_id);
+  assert.match(reviewText(job), /requested related; effective related/);
+  assert.match(reviewText(job), /helpers.py:1-2/);
+  assert.throws(() => validateJob({ ...job, result: { ...job.result, context_selection: { ...selection, input_bytes: 999999 } } }, job.repository_id));
+  assert.throws(() => findingEvidence(job, { ...finding, path: 'helpers.py' }, diff));
+});

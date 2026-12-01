@@ -159,6 +159,13 @@ class IndexStore:
         value = json.loads(row["summary_json"])
         value["imports"] = json.loads(row["imports_json"])
         value["references"] = json.loads(row["references_json"])
+        value["terms"] = [
+            dict(term=item[0], frequency=item[1])
+            for item in connection.execute(
+                "SELECT term, frequency FROM indexed_terms WHERE repository_id=? AND path=? ORDER BY frequency DESC, term",
+                (repository_id, row["path"]),
+            )
+        ]
         value["symbols"] = [
             json.loads(item[0])
             for item in connection.execute(
@@ -210,7 +217,7 @@ class IndexStore:
                     summary = {
                         key: field
                         for key, field in value.items()
-                        if key not in {"symbols", "imports", "references"}
+                        if key not in {"symbols", "imports", "references", "terms"}
                     }
                     summary_json, imports_json, references_json = (
                         json.dumps(summary),
@@ -252,6 +259,13 @@ class IndexStore:
                                 json.dumps(symbol),
                             )
                             for ordinal, symbol in enumerate(value["symbols"])
+                        ],
+                    )
+                    connection.executemany(
+                        "INSERT INTO indexed_terms VALUES (?, ?, ?, ?)",
+                        [
+                            (repository_id, value["path"], term["term"], term["frequency"])
+                            for term in value.get("terms", [])
                         ],
                     )
                 connection.execute(

@@ -1,6 +1,6 @@
 # Local database operations
 
-The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention schema **4** added provider configuration and waiting-state metadata; current schema **5** adds index jobs and file/symbol/generation metadata. Full source, diffs, prompts, raw exception text, and token values are not stored.
+The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention schema **4** added provider configuration and waiting-state metadata; schema **5** adds index jobs and file/symbol/generation metadata; current schema **6** adds identifier frequencies and optional review-context configuration. Full source, diffs, prompts, raw exception text, and token values are not stored.
 
 ## Schema and migration contract
 
@@ -16,7 +16,7 @@ Root and Git metadata identity are checked again when reading. A missing/replace
 
 ## Upgrade from 2A
 
-Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 5. The access token remains valid. Browser sessions are recreated after restart.
+Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 6. The access token remains valid. Browser sessions are recreated after restart.
 
 ```sh
 backend/.venv/bin/codetrace-server stop --data-dir /tmp/codetrace-stage2a
@@ -83,3 +83,12 @@ Backend 0.8.0 creates `index_jobs`, `repository_indexes`, `indexed_files` and `i
 A candidate generation is built in memory. On completion, one transaction removes obsolete paths, replaces changed metadata, retains unchanged rows, publishes the generation and finishes the job. Foreign keys cascade obsolete symbols. Failure/cancellation/interruption preserves the old generation. Queued jobs resume with then-current saved files; running jobs are interrupted on restart. Stored generations are historical; no watcher/live freshness guarantee exists.
 
 Index clear refuses pending jobs, then deletes that repository's metadata/generation/finished index jobs and keys. Review results/ratings and source/Git state stay intact. Removing a registration cascades both metadata families. Backup restoration restores the metadata and jobs recorded in that backup; backups are not erased by normal clear/history operations. See [6A walkthrough](stage-6a.md) and [API reference](api.md).
+
+
+## Schema 6 search and context
+
+Backend 0.9.0 adds nullable `jobs.context_options_json` and `indexed_terms(repository_id, path, term, frequency)`, keyed by repository/path/term with a term lookup index and file foreign-key cascade. No review table is rebuilt. Schema-5 upgrades create a private pre-migration backup and preserve review IDs/results/feedback, retention, index generations and submission keys. Legacy jobs default to diff-only; normalized default requests retain their previous idempotency identity.
+
+Identifier terms are casefolded AST names, limited to 256 distinct terms per file, 64 characters per term and frequency 1–100,000. Comments and literal/default/docstring values are excluded. The extractor version changes, so the next explicit refresh re-extracts older files to populate terms; migration does not read repository source. Existing file/symbol metadata stays searchable with a refresh notice. Changed/deleted files and index clear cascade terms. Review retention remains separate from index data.
+
+Expanded reviews retain requested options plus context references: relative paths, hashes, source scopes, ranges, candidate reasons, generation IDs, omissions, limits and completion-time staleness. Raw snippets, preview payloads and model prompts are transient. Validated model finding text can still quote source and remains subject to history deletion/retention. Backups can retain metadata and finding text independently. See the [6B guide](stage-6b.md).

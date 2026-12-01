@@ -71,7 +71,13 @@ class CandidateReference(BaseModel):
     relationship: Literal["syntactic_call_candidate"] = "syntactic_call_candidate"
 
 
+class IndexedTerm(BaseModel):
+    term: str
+    frequency: int
+
+
 class IndexedFileSummary(BaseModel):
+    terms_count: int = 0
     path: str
     content_hash: SnapshotHash | None
     extractor_version: str
@@ -85,6 +91,7 @@ class IndexedFileSummary(BaseModel):
 
 
 class IndexedFile(IndexedFileSummary):
+    terms: list[IndexedTerm] = Field(default_factory=list)
     symbols: list[IndexedSymbol]
     imports: list[IndexedImport]
     references: list[CandidateReference]
@@ -158,3 +165,45 @@ class IndexStatus(BaseModel):
 class IndexDeletion(BaseModel):
     deleted_files: int
     deleted_jobs: int
+
+
+class SearchHit(BaseModel):
+    path: str
+    content_hash: str | None
+    kind: Literal["filename", "symbol", "lexical"]
+    symbol: str | None
+    line_start: int | None
+    line_end: int | None
+    score: int
+    reasons: list[str]
+
+
+class SearchPage(BaseModel):
+    repository_id: UUID
+    generation_id: UUID | None
+    query: str
+    kind: Literal["all", "filename", "symbol", "lexical"]
+    items: list[SearchHit]
+    total: int
+    limit: int
+    offset: int
+    freshness: Literal["not_checked"] = "not_checked"
+    limitations: list[str]
+
+
+class SourceLine(BaseModel):
+    line: int
+    text: str
+
+
+class IndexedSource(BaseModel):
+    repository_id: UUID
+    generation_id: UUID
+    path: str
+    content_hash: str
+    source_scope: Literal["saved_worktree"] = "saved_worktree"
+    freshness: Literal["matched_at_read"] = "matched_at_read"
+    line_start: int
+    line_end: int
+    lines: list[SourceLine]
+    truncated: bool

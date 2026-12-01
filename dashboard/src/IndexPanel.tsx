@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SearchPanel } from './SearchPanel';
 import { ApiClient, ApiError, errorText, type Repository, type IndexStatus, type IndexedFilePage, type IndexedFile } from './api';
 
 export function IndexPanel({ api, repository, onError }: { api: ApiClient; repository: Repository; onError: (error: unknown) => void }) {
@@ -82,6 +83,7 @@ export function IndexPanel({ api, repository, onError }: { api: ApiClient; repos
         <p className="footnote">Generation {status.result.generation_id} · indexed {status.indexed_at ? new Date(status.indexed_at).toLocaleString() : 'unavailable'}. Current file freshness has not been checked.</p>
         <details><summary>Index limitations</summary><ul>{status.result.limitations.map(value => <li key={value}>{value}</li>)}</ul></details></> : !loading && <p>No completed index yet. Start a refresh to extract Python structure.</p>}
     </section>
+    <SearchPanel key={status?.result?.generation_id ?? "empty"} api={api} repositoryId={repository.id} onError={onError} />
     <div className="reviews-grid index-grid"><aside className="panel index-files" aria-label="Indexed files"><h2>Indexed files</h2>
       <nav aria-label="Indexed file metadata">{files?.items.map(file => <button key={file.path} onClick={() => void open(file.path)} aria-current={selected?.path === file.path ? 'true' : undefined}><strong>{file.path}</strong><span>{file.status} · {file.symbols_count} symbols</span></button>)}</nav>
       {files?.total === 0 && <p>No file metadata in this generation.</p>}

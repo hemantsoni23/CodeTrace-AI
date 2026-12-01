@@ -18,7 +18,7 @@ The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkt
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.8.0 uses schema 5. An existing schema-1/2/3/4 database gets a private pre-migration backup before jobs/findings or feedback/retention are added; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.9.0 uses schema 6. An existing schema-1–5 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -49,7 +49,7 @@ Use **CodeTrace: Reconnect to Backend** after a service restart or settings chan
 
 The editor follows its selected workspace's repository ID and does not modify the dashboard's shared active selection. Both clients see the same fingerprint for unchanged scope inputs. Stale diffs require refresh; failures show actionable connection/permission/version/registration guidance in the view and CodeTrace output channel. The client has a 30-second request deadline and a 4 MiB response limit; redirects and environment proxy handling are not used.
 
-Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.5.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
+Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.6.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
 
 ## Deterministic review CLI
 
@@ -70,3 +70,12 @@ The locked backend now includes the existing HTTPX2 async client as a runtime de
 ## Saved Python index (6A)
 
 Backend 0.8.0 and dashboard 0.5.0 add the **Index** repository page and `codetrace-server index` commands. Indexing is explicit, bounded and independent of review/model configuration. It stores paths, hashes, names and ranges, with no full source. Follow the [6A walkthrough](stage-6a.md) for upgrade, demo, expected reuse counts, untracked opt-in, cancellation/restart and clearing. Index jobs share queue/storage capacity with reviews; review retention does not remove index jobs. The compatible extension remains 0.5.0 and keeps its existing inspection/review workflow.
+
+
+## Search and review context
+
+Backend 0.9.0/API 1/schema 6, dashboard/extension 0.6.0 add indexed filename/symbol/identifier search, checked saved-source excerpts and optional AST/related review context. After upgrading, refresh each existing Python index to populate the new identifier metadata; older filename/symbol data remains readable. Search in the dashboard Index page or **CodeTrace: Search Indexed Code**. Source checks require the returned generation and hash.
+
+In Reviews, preview Diff only / Diff + AST / Related code without Ollama or a submitted job. AST expansion uses the selected saved snapshot and needs no index. Related mode uses an existing index, permits only currently tracked candidates and rechecks hashes. Selecting expanded context affects explicit local-model jobs; deterministic reviews remain unchanged. Native model submission prompts for context mode. CLI equivalents are `index search`, `index source`, `index context`, and `reviews start --context-mode`.
+
+Use the [6B walkthrough](stage-6b.md) for a runnable demo, expected results, limits and model prerequisites. CodeTrace neither installs nor changes your separately installed Ollama/model. Only confirm local-only mode after disabling that runtime's cloud features and restarting it as required by its configuration.

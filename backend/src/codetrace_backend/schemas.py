@@ -13,6 +13,7 @@ from pydantic import (
     model_validator,
 )
 
+from .context_models import ContextOptions, ContextSelection
 from .files import TOKEN_PATTERN
 
 
@@ -236,24 +237,13 @@ class ProviderReadiness(BaseModel):
     models: list[InstalledModel] = Field(default_factory=list)
 
 
-class ReviewCreate(BaseModel):
+class ScopeSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    repository_id: UUID
     scope: Literal["staged", "unstaged", "untracked"] = "unstaged"
     paths: list[Annotated[str, StringConstraints(min_length=1, max_length=4096)]] = Field(
         default_factory=list, max_length=20
     )
     snapshot_hash: SnapshotHash | None = None
-    provider: Literal["deterministic", "local_model"] = "deterministic"
-    local_model: LocalModelOptions | None = None
-
-    @model_validator(mode="after")
-    def explicit_provider(self):
-        if (self.provider == "local_model") != (self.local_model is not None):
-            raise ValueError(
-                "Local model mode requires explicit runtime/model/local-only confirmation"
-            )
-        return self
 
     @field_validator("paths")
     @classmethod
@@ -261,6 +251,30 @@ class ReviewCreate(BaseModel):
         if len(set(value)) != len(value):
             raise ValueError("Duplicate paths")
         return sorted(value)
+
+
+class ContextPreviewCreate(ScopeSelection):
+    context: ContextOptions = Field(default_factory=ContextOptions)
+    max_bytes: int = Field(default=8192, ge=1024, le=16384, strict=True)
+
+
+class ReviewCreate(ScopeSelection):
+    repository_id: UUID
+    provider: Literal["deterministic", "local_model"] = "deterministic"
+    local_model: LocalModelOptions | None = None
+    context: ContextOptions = Field(default_factory=ContextOptions)
+
+    @model_validator(mode="after")
+    def explicit_provider(self):
+        if (self.provider == "local_model") != (self.local_model is not None):
+            raise ValueError(
+                "Local model mode requires explicit runtime/model/local-only confirmation"
+            )
+        if self.provider == "deterministic" and self.context.mode != "diff_only":
+            raise ValueError(
+                "Expanded review context requires local_model; offline context preview is available separately"
+            )
+        return self
 
 
 class Finding(BaseModel):
@@ -289,11 +303,15 @@ class ReviewSkip(BaseModel):
 
 
 class ReviewResult(BaseModel):
+    context_selection: ContextSelection | None = None
+    context_stale_at_completion: bool | None = None
     provider: Literal["deterministic", "local_model", "fixture"] = "deterministic"
     model: str | None = None
     model_digest: str | None = None
     runtime_version: str | None = None
-    context_scope: Literal["deterministic_ast", "changed_lines"] = "deterministic_ast"
+    context_scope: Literal["deterministic_ast", "changed_lines", "diff_ast", "related"] = (
+        "deterministic_ast"
+    )
     context_bytes: int = 0
     attempts: int = 0
     latency_ms: int = 0
@@ -312,6 +330,7 @@ class ReviewResult(BaseModel):
 
 
 class JobSummary(BaseModel):
+    context: ContextOptions = Field(default_factory=ContextOptions)
     provider: Literal["deterministic", "local_model"] = "deterministic"
     local_model: LocalModelOptions | None = None
     id: UUID

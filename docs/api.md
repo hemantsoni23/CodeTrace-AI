@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **6A**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 36 API operations, including history, feedback, retention, local-model readiness and saved-file indexing. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **6B**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 39 API operations, including history, feedback, retention, local-model readiness and saved-file indexing, search, checked source and context preview. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **6A**, 
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.8.0` |
+| Service version | `0.9.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -457,7 +457,7 @@ Registrations, canonical paths/filesystem identities, display names, exclusions/
 
 There is no backup HTTP endpoint. With the service stopped, `codetrace-server backup --data-dir <directory>` creates a private consistent SQLite backup. See [database operations](database.md) for migrations and recovery. Removing a registration never deletes its on-disk repository; removing service state/backups is separate local administration.
 
-Review-job submission/status/cancel/retry and persisted deterministic findings are implemented in 4A. Feedback, models, provenance, evaluation, and dashboard/editor review controls are not implemented yet. Both existing inspection clients still use the same repository IDs and snapshot fingerprints.
+Review-job submission/status/cancel/retry and persisted deterministic findings are implemented in 4A. Feedback, models and dashboard/editor review controls are implemented below; provenance and evaluation remain planned. Both existing inspection clients still use the same repository IDs and snapshot fingerprints.
 
 ## Editor client behaviour (3B)
 
@@ -494,7 +494,7 @@ Body:
 | `snapshot_hash` | Optional/null 64-character lowercase hexadecimal fingerprint. If supplied and no longer current, submission returns 409 rather than creating a job. Otherwise the backend captures the current fingerprint. |
 | `Idempotency-Key` | Optional header, 8–128 ASCII letters/digits/underscore/hyphen. Duplicate headers are rejected. The key is not authentication proof. |
 
-Unknown body fields, unsupported providers, invalid UUIDs/hashes, and duplicate paths return 422. Invalid scope/path selection returns 400; a missing registration returns 404; changed identity, stale inputs, or occupied reader can return 409. Queue/storage caps return 409 `QUEUE_FULL`/`JOB_LIMIT`. Submission during shutdown returns 503 `SERVICE_STOPPING`. No model is involved; the provider is deterministic with rule PY001.
+Unknown body fields, unsupported providers, invalid UUIDs/hashes, and duplicate paths return 422. Invalid scope/path selection returns 400; a missing registration returns 404; changed identity, stale inputs, or occupied reader can return 409. Queue/storage caps return 409 `QUEUE_FULL`/`JOB_LIMIT`. Submission during shutdown returns 503 `SERVICE_STOPPING`. Omitting provider defaults to deterministic PY001. Optional local-model and context fields are documented below.
 
 ```sh
 curl --fail-with-body --request POST --header @"$api_auth_file" \
@@ -916,3 +916,155 @@ Write authentication/CSRF required; no body. Explicitly deletes this repository'
 Review jobs/findings/ratings, repository registration, saved source and Git state remain. Review-history automatic retention does not prune index jobs; use this operation to reclaim index capacity. Removing a repository registration separately cascades both review and index metadata. Database backups remain independent.
 
 Index failures use safe persisted codes: INDEX_INPUTS_CHANGED (manifest/hash changed), INDEX_TIMEOUT (cooperative deadline), INDEX_LIMIT (manifest/metadata bounds), INVALID_SELECTION (selected untracked file no longer available), existing repository/Git codes, or INDEX_FAILED for unexpected failures. SERVICE_STOPPED/SERVICE_RESTARTED describe interruptions. Full errors/source are not retained. See [privacy](privacy.md), [database operations](database.md) and the [6A walkthrough](stage-6a.md).
+
+## Search and review context (6B)
+
+Backend **0.9.0/API 1/schema 6** adds three operations (**39 total**) and optional context fields on review submission/results. Schema 6 adds identifier-frequency metadata and nullable job-context options without rebuilding review tables. Upgrade preserves old jobs/results/feedback/keys and defaults old jobs to diff-only. Refresh older indexes to populate identifier terms; existing filenames/symbols remain searchable with an explicit notice.
+
+| Method | Address | Success | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/repositories/{repository_id}/search` | 200 | Ranked historical filename/symbol/identifier metadata. |
+| GET | `/api/v1/repositories/{repository_id}/source` | 200 | Generation/hash-checked saved-source excerpt. |
+| POST | `/api/v1/repositories/{repository_id}/context/preview` | 200 | Exact bounded context and selection report; no model/job. |
+
+Index summaries now include `terms_count`; file detail also includes `terms: [{"term":"work","frequency":2}]`. Terms are bounded casefolded Python AST identifiers, not full-text source. At most 256 distinct terms/file, 64 characters/term and frequency capped at 100,000; omissions are disclosed. Literal strings/comments/docstrings/default values are excluded. The extractor version changes so the next refresh re-extracts older metadata.
+
+### GET /api/v1/repositories/{repository_id}/search
+
+**Address:** `http://127.0.0.1:8765/api/v1/repositories/{repository_id}/search`. Read authentication; no body. It searches retained metadata without opening source.
+
+| Query | Contract |
+| --- | --- |
+| `q` | Required string, 1–200 characters; trimmed, nonblank. |
+| `kind` | `all` (default), `filename`, `symbol`, `lexical`. |
+| `limit` | Integer 1–50, default 20. |
+| `offset` | Integer 0–100000, default 0. |
+
+Filename/symbol matching uses a literal casefolded substring. Identifier matching takes at most eight unique Unicode identifier-like query terms, with any-term matching and higher scores for more matches. SQL parameters keep punctuation/query text literal. No wildcard syntax, regex, vectors or external search. Scoring: exact relative filename 110/substring 45; exact definition/qualified name 120/substring 65; lexical score 20 per matched term plus each frequency capped at 4. Order is score descending, then path/kind/detail. Scores are heuristics, not confidence. `all` can return several hit kinds for one file; totals count hits, not distinct files. Offset pages can shift across new generations.
+
+```sh
+curl --fail-with-body --get --header @"$api_auth_file" \
+  --data-urlencode 'q=quantity' --data-urlencode 'kind=symbol' \
+  --data-urlencode 'limit=20' "$api_base/repositories/$repo_id/search"
+```
+
+Response **200**, values illustrative:
+
+```json
+{
+  "repository_id":"11111111-1111-4111-8111-111111111111",
+  "generation_id":"33333333-3333-4333-8333-333333333333",
+  "query":"quantity",
+  "kind":"symbol",
+  "items":[{
+    "path":"quantities.py",
+    "content_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "kind":"symbol",
+    "symbol":"quantity",
+    "line_start":1,
+    "line_end":5,
+    "score":120,
+    "reasons":["Definition name contains the literal query."]
+  }],
+  "total":1,"limit":20,"offset":0,
+  "freshness":"not_checked",
+  "limitations":["Ranked historical metadata; source freshness is checked only when opening an excerpt. Identifier search excludes comments and literal strings; scores are heuristics, not relevance probabilities."]
+}
+```
+
+No completed index returns `generation_id:null`, empty items and total zero. `symbol` and line anchors are null for filename/lexical hits; lexical hits do not claim term positions. Skipped filename matches may have a null hash and cannot be opened as checked source. Invalid query/limits are 422; missing registration is 404; the usual 4 MiB response limit applies.
+
+### GET /api/v1/repositories/{repository_id}/source
+
+**Address:** `http://127.0.0.1:8765/api/v1/repositories/{repository_id}/source`. Read authentication; no body. This is a checked index-member lookup, with no arbitrary absolute file access.
+
+| Query | Contract |
+| --- | --- |
+| `generation_id` | Required current completed index generation UUID. |
+| `path` | Required exact indexed relative Python path, 1–4096 characters. |
+| `content_hash` | Required 64-character lowercase hexadecimal SHA-256 from that generation. |
+| `line_start` | Integer 1–1000000; default 1. |
+| `line_end` | Integer 1–1000000; default 80; must be at least start. |
+
+The backend checks current metadata/generation, registered root identity, current tracked/exclusion policy and saved-file hash through the bounded no-follow reader. Explicit opening permits an explicitly indexed non-ignored untracked path. The source is **saved_worktree**, even when the file also has staged content. Files are limited to 2 MiB UTF-8 text. The excerpt returns at most 200 lines and 32 KiB raw text; `line_end` is the actual last supplied line and `truncated` discloses an excerpt-bound omission. JSON escaping/line metadata can make the encoded response larger. Bounds beyond file EOF clamp to EOF; a start beyond EOF/reversed range is invalid.
+
+```sh
+curl --fail-with-body --get --header @"$api_auth_file" \
+  --data-urlencode "generation_id=$generation_id" --data-urlencode 'path=quantities.py' \
+  --data-urlencode "content_hash=$content_hash" --data-urlencode 'line_start=1' \
+  --data-urlencode 'line_end=5' "$api_base/repositories/$repo_id/source"
+```
+
+Response **200**:
+
+```json
+{
+  "repository_id":"11111111-1111-4111-8111-111111111111",
+  "generation_id":"33333333-3333-4333-8333-333333333333",
+  "path":"quantities.py",
+  "content_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "source_scope":"saved_worktree",
+  "freshness":"matched_at_read",
+  "line_start":1,"line_end":2,
+  "lines":[{"line":1,"text":"def quantity(value):"},{"line":2,"text":"    return int(value)"}],
+  "truncated":false
+}
+```
+
+Errors: 404 `REPOSITORY_NOT_FOUND`/`INDEX_FILE_NOT_FOUND`; 409 `INDEX_CHANGED` for generation/metadata changes, `SOURCE_CHANGED` for changed/missing/oversized content and `SOURCE_UNAVAILABLE` for unsupported/disallowed source; 422 `SOURCE_RANGE_INVALID` or validation errors; 413 `SOURCE_EXCERPT_TOO_LARGE` if the first requested line cannot fit. Current untracked/exclusion selection failures can use 400 `INVALID_SELECTION`; root/Git errors retain their existing codes. Refresh metadata/search before retrying changed hashes. No source is reconstructed from history; matched-at-read is a past check and open documents do not update continuously.
+
+### POST /api/v1/repositories/{repository_id}/context/preview
+
+**Address:** `http://127.0.0.1:8765/api/v1/repositories/{repository_id}/context/preview`. Requires write authentication, including exact Origin and CSRF for cookie clients. It creates no job, persists no source and contacts no model. Body:
+
+```json
+{
+  "scope":"unstaged",
+  "paths":[],
+  "snapshot_hash":null,
+  "context":{"mode":"related","max_related_files":3},
+  "max_bytes":8192
+}
+```
+
+Scope/paths/hash follow review snapshot rules. `context` defaults to `{"mode":"diff_only","max_related_files":3}`. Mode is `diff_only`, `diff_ast`, or `related`; max-related-files is strict integer 1–5, default 3. `max_bytes` is strict integer 1024–16384, default 8192, for the **entire encoded model-input JSON**, including both changed and related source. Extra fields/invalid combinations return 422. Expanded modes reserve 60% for base diff context before adding enclosing AST/imports and optional related code; they can supply fewer changed lines than a diff-only preview with the same budget.
+
+- `diff_only`: unchanged numbered changed-line baseline, no index needed.
+- `diff_ast`: bounded enclosing definitions/imports from the **snapshot after-side**. Staged mode uses staged content, without requiring an index or model.
+- `related`: AST mode plus ranked candidates from up to eight syntactic call/import/identifier names. All changed snapshot paths are excluded. At most ten source probes, 8 MiB total read charge, 2 MiB/file and 120 lines/related excerpt; at most the requested file count is supplied. Only currently tracked, included files matching indexed hashes qualify automatically. Candidate links are unresolved heuristics. A changed generation discards related excerpts. Missing index, parse failures, stale candidates and budget limits produce visible omissions/fallback.
+
+After normal bounded snapshot collection, selection has a separate cooperative 15-second deadline. Context preparation failure uses `CONTEXT_TIMEOUT` (504). Cancellation/collection/Git/repository errors retain existing codes; stale snapshot is 409 `SNAPSHOT_CHANGED`. Snapshot collection and AST/filesystem operations are cooperative, not immediately preemptible. The response wrapper and selection metadata are outside the model-input byte budget; the existing 4 MiB response limit applies.
+
+Response **200** ContextPreview: `repository_id`, `scope`, `snapshot_hash`, `selection` and `model_input`. The last object is the exact context payload the selector would supply: `scope`, `snapshot_hash`, `files` with numbered `before`/`after` and `added_lines`, and optional `related` entries with path/hash/scope/reasons/numbered `lines`. A new submission recollects inputs; preview does not pin source or authorize a future job.
+
+`selection` fields:
+
+| Field | Meaning |
+| --- | --- |
+| `requested`, `effective` | Requested mode and actual diff-only/AST/related mode after fallback. |
+| `input_bytes` | UTF-8 bytes of encoded model-input JSON, within the chosen budget. |
+| `related_files` | Actual related candidate count. |
+| `generation_id` | Nullable consulted index generation, even if no candidate survives. |
+| `items` | At most 40 references: path/hash/source_scope/role/line_start/line_end/reasons/truncated/nullable generation_id. Roles are enclosing_definition/imports/related_candidate. Source scopes are staged/unstaged/untracked/saved_worktree. |
+| `skipped` | Path and omission reason. |
+| `limitations` | Budget, parse, candidate/freshness/fallback disclosures. |
+
+AST references describe enclosing ranges; truncated ranges may include unsupplied lines. Inspect the actual numbered model-input excerpts for exact coverage. The initial diff baseline is represented by `files`, not repeated as a selection item.
+
+### Context fields on review submission and results
+
+`POST /api/v1/reviews` accepts optional `context` with the same mode/max-related-files contract. Default diff-only preserves previous normalized request identities, including legacy deterministic and local-model keys. Expanded context is accepted only with `provider:"local_model"`; deterministic plus non-default mode returns 422. New non-default context participates in idempotency identity; retries preserve it while collecting fresh inputs.
+
+```json
+{
+  "repository_id":"11111111-1111-4111-8111-111111111111",
+  "scope":"unstaged",
+  "provider":"local_model",
+  "local_model":{"runtime_url":"http://127.0.0.1:11434","model":"installed-model:tag","local_only":true,"max_context_bytes":8192},
+  "context":{"mode":"related","max_related_files":3}
+}
+```
+
+Local-model jobs use `local_model.max_context_bytes` for this same selector. Job summaries/details expose normalized `context`. Results add nullable `context_selection` and `context_stale_at_completion`. The latter is false when all selected related hashes/policies match at the completion check, true when a selected file changes/becomes disallowed, null when no related check occurs or freshness cannot be attested. `stale_at_completion` remains the independent selected-diff check. Neither is continuously live. Model `context_scope` is `changed_lines`, `diff_ast` or `related` according to effective mode. Context/no-checks metadata does not assert model comprehension.
+
+Related excerpts are kept separate from changed-file evidence. The output validator continues to require every finding to use supplied changed after-side lines overlapping an added line; related-only paths are rejected. Source text/comments remain untrusted and a model can still generate incorrect advice. Results retain references/reasons/options/omissions and safe errors, not raw context/prompts/source. Validated finding text can quote source and is retained under existing history controls. See [privacy](privacy.md), [database operations](database.md) and the [6B walkthrough](stage-6b.md).

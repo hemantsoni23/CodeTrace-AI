@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiClient, ApiError, errorText, type LocalModelOptions, type DiffFile, type Finding, type JobSummary, type Repository, type ReviewCreate, type ReviewJob, type Scope } from './api';
 import { ModelControls } from './ModelControls';
+import { ContextControls, ContextSummary } from './ContextControls';
 import { FindingCards } from './FindingCards';
 import { HistoryData } from './HistoryData';
 import { DiffViewer } from './DiffViewer';
@@ -12,6 +13,7 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
 }) {
   const initial = draft?.repository_id === repository.id ? draft : null;
   const [provider, setProvider] = useState<'deterministic' | 'local_model'>('deterministic');
+  const [contextOptions, setContextOptions] = useState<import('./api').ContextOptions>({ mode: 'diff_only', max_related_files: 3 });
   const [modelOptions, setModelOptions] = useState<LocalModelOptions | null>(null);
   const [scope, setScope] = useState<Scope>(initial?.scope ?? 'unstaged');
   const [paths, setPaths] = useState<string[]>(initial?.paths ?? []);
@@ -91,7 +93,7 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
 
   async function start(event: FormEvent) {
     event.preventDefault();
-    const payload: ReviewCreate = { provider, ...(provider === 'local_model' ? { local_model: modelOptions } : {}), repository_id: repository.id, scope, paths: scope === 'untracked' ? [...paths].sort() : [], snapshot_hash: expectedHash };
+    const payload: ReviewCreate = { provider, ...(provider === 'local_model' ? { local_model: modelOptions, context: contextOptions } : {}), repository_id: repository.id, scope, paths: scope === 'untracked' ? [...paths].sort() : [], snapshot_hash: expectedHash };
     if (provider === 'local_model' && !modelOptions) return;
     const body = JSON.stringify(payload);
     if (!attempt.current || attempt.current.body !== body) attempt.current = { body, key: crypto.randomUUID() };
@@ -151,6 +153,7 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
         {!candidates.length && <p className="muted">No untracked candidates loaded.</p>}
       </fieldset>}
       {expectedHash && <p className="snapshot-meta">Using inspected snapshot {expectedHash.slice(0, 12)}. <button type="button" className="quiet" disabled={busy} onClick={() => { setExpectedHash(null); attempt.current = null; }}>Use current saved inputs</button></p>}
+      <ContextControls api={api} repositoryId={repository.id} scope={scope} paths={paths} snapshotHash={expectedHash} options={contextOptions} onOptions={setContextOptions} budget={modelOptions?.max_context_bytes ?? 8192} disabled={busy} onError={onError} />
       <button className="primary" disabled={busy || (scope === 'untracked' && !paths.length) || (provider === 'local_model' && !modelOptions)}>{busy ? 'Submitting action…' : provider === 'local_model' ? 'Start local-model review' : 'Start deterministic review'}</button>
       <p className="footnote">Staged and unstaged are separate reviews. Unsaved buffers are excluded. Jobs continue if you leave this page.</p>
     </form>
@@ -204,6 +207,7 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
             <p className="snapshot-meta" title={job.snapshot_hash}>Snapshot {job.snapshot_hash.slice(0, 12)} · Provider: {job.result.provider}</p>
             {job.result.provider !== 'deterministic' && <p className="notice">Model: {job.result.model ?? 'unavailable'} · runtime {job.result.runtime_version ?? 'unavailable'} · {job.result.context_scope} context, {job.result.context_bytes} bytes · {job.result.attempts} attempt(s), {job.result.latency_ms} ms. Runtime-reported prompt/output tokens: {job.result.prompt_tokens ?? 'unavailable'} / {job.result.completion_tokens ?? 'unavailable'}. Model suggestion text may quote source and is retained in history.</p>}
             <p className={`notice ${job.result.stale_at_completion ? 'warning' : ''}`}>{job.result.stale_at_completion === true ? 'Inputs had changed by completion.' : job.result.stale_at_completion === false ? 'Inputs matched at completion; opening evidence checks again.' : 'Finish-time freshness is unknown; opening evidence checks current inputs.'}</p>
+            {job.result.context_selection && <ContextSummary api={api} repositoryId={repository.id} selection={job.result.context_selection} stale={job.result.context_stale_at_completion} onError={onError} />}
             <FindingCards key={`${job.id}-${jobRefresh}`} api={api} job={job} onEvidence={finding => void openEvidence(finding)} disabled={evidenceLoading || !!jobError} onError={onError} />
             {!!job.result.skipped.length && <details><summary>Skipped files ({job.result.skipped.length})</summary><ul>{job.result.skipped.map((item, index) => <li key={index}><code>{item.path}</code>: {item.reason}</li>)}</ul></details>}
             <details><summary>Review limitations</summary><ul>{job.result.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>

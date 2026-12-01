@@ -1,22 +1,29 @@
 import asyncio
-from typing import Annotated
+import threading
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query
 
+from ..context_models import ContextPreview
 from ..errors import ServiceError
 from ..jobs_store import RETRYABLE, fingerprint
 from ..repositories import repository_error
 from ..reviews import encoded_response
+from ..schemas import ContextPreviewCreate
 from .reader import manifest
 from .schemas import (
     IndexCreate,
     IndexDeletion,
     IndexedFileDetail,
     IndexedFilePage,
+    IndexedSource,
     IndexJob,
     IndexStatus,
+    SearchPage,
 )
+from .search import IndexSearch
+from .source import IndexedSourceReader
 
 
 class IndexService:
@@ -158,5 +165,86 @@ def index_router(service, authenticate, authenticate_write):
     )
     async def retry_index(job_id: UUID, idempotency_key: Key = None):
         return encoded_response(await service.retry(str(job_id), idempotency_key), IndexJob, 202)
+
+    @router.get(
+        "/repositories/{repository_id}/search",
+        response_model=SearchPage,
+        dependencies=[Depends(authenticate)],
+    )
+    async def search_index(
+        repository_id: UUID,
+        q: str = Query(min_length=1, max_length=200),
+        kind: Literal["all", "filename", "symbol", "lexical"] = "all",
+        limit: int = Query(20, ge=1, le=50),
+        offset: int = Query(0, ge=0, le=100000),
+    ):
+        return encoded_response(
+            await asyncio.to_thread(
+                IndexSearch(service.store).search, str(repository_id), q, kind, limit, offset
+            ),
+            SearchPage,
+        )
+
+    @router.get(
+        "/repositories/{repository_id}/source",
+        response_model=IndexedSource,
+        dependencies=[Depends(authenticate)],
+    )
+    async def indexed_source(
+        repository_id: UUID,
+        generation_id: UUID,
+        path: str = Query(min_length=1, max_length=4096),
+        content_hash: str = Query(pattern="^[0-9a-f]{64}$"),
+        line_start: int = Query(1, ge=1, le=1000000),
+        line_end: int = Query(80, ge=1, le=1000000),
+    ):
+        return encoded_response(
+            await asyncio.to_thread(
+                IndexedSourceReader(service.store, service.repositories).read,
+                str(repository_id),
+                str(generation_id),
+                path,
+                content_hash,
+                line_start,
+                line_end,
+            ),
+            IndexedSource,
+        )
+
+    @router.post(
+        "/repositories/{repository_id}/context/preview",
+        response_model=ContextPreview,
+        dependencies=[Depends(authenticate_write)],
+    )
+    async def preview_context(repository_id: UUID, payload: ContextPreviewCreate):
+        cancel = threading.Event()
+        try:
+            snapshot = await service.repositories.snapshot(
+                str(repository_id),
+                payload.scope,
+                payload.paths,
+                payload.snapshot_hash,
+                lambda: None,
+            )
+            context, _, _, selection = await asyncio.to_thread(
+                service.worker.context.prepare,
+                str(repository_id),
+                snapshot,
+                payload.context,
+                payload.max_bytes,
+                cancel,
+            )
+            return encoded_response(
+                dict(
+                    repository_id=str(repository_id),
+                    scope=snapshot["scope"],
+                    snapshot_hash=snapshot["snapshot_hash"],
+                    selection=selection,
+                    model_input=context,
+                ),
+                ContextPreview,
+            )
+        finally:
+            cancel.set()
 
     return router

@@ -3,12 +3,20 @@ import { realpath } from 'node:fs/promises';
 import { ClientError, readToken, serviceAddress } from './credentials';
 import { Health, Status, RepositoryPage, RepositoryDetail, RepositoryRecord, Snapshot, DiffSnapshot, Scope, ReviewJob, JobPage, ReviewCreate } from './apiTypes';
 import { FindingFeedback, JobFeedback, RetentionSettings, HistoryDeletion, HistoryFilters, RuntimeProbe, ProviderReadiness } from './apiTypes';
+import { SearchPage, IndexedSource, IndexedSourceRequest } from './apiTypes';
 import { validateJob, findingEvidence } from './reviews';
 
 const MAX_RESPONSE = 4 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HASH = /^[0-9a-f]{64}$/;
 const errors: Record<string, string> = {
+  INDEX_CHANGED: 'Index generation changed. Search or refresh the index again.',
+  SOURCE_CHANGED: 'Saved source no longer matches the indexed hash. Refresh the index.',
+  SOURCE_UNAVAILABLE: 'The indexed source is no longer included or available.',
+  INDEX_FILE_NOT_FOUND: 'File metadata is not present in the current index.',
+  SOURCE_RANGE_INVALID: 'Requested source range is no longer available.',
+  SOURCE_EXCERPT_TOO_LARGE: 'The source line exceeds the excerpt byte limit.',
+  CONTEXT_TIMEOUT: 'Context collection exceeded its deadline.',
   UNAUTHENTICATED: 'Token rejected. Check Service URL and Token File, then reconnect.',
   REPOSITORY_NOT_FOUND: 'Registration was removed. Register the trusted root in the dashboard, then reconnect.',
   REPOSITORY_UNAVAILABLE: 'The registered repository is unavailable. Restore it or remove its registration.',
@@ -35,6 +43,7 @@ const errors: Record<string, string> = {
   SERVICE_STOPPING: 'The backend is stopping. Reconnect after it starts again.',
 };
 
+function relativePath(path: unknown): path is string { return typeof path === 'string' && path.length > 0 && path.length <= 4096 && !path.startsWith('/') && !path.includes('\0') && !path.split(/[\\/]/).some(part => part === '..' || part === '.git'); }
 function invalid(): never { throw new ClientError('INVALID_API_RESPONSE', 'The service returned an invalid or incompatible response. Check the running CodeTrace version.'); }
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 function count(value: unknown): value is number { return Number.isSafeInteger(value) && Number(value) >= 0; }
@@ -198,6 +207,32 @@ export class BackendClient {
     const result = await this.request<DiffSnapshot>(`/repositories/${repository.id}/diff?${query}`);
     snapshot(result, repository.id, scope, true);
     if (expectedHash && result.snapshot_hash !== expectedHash) invalid();
+    return result;
+  }
+
+  async search(query: string): Promise<SearchPage> {
+    await this.verify(true);
+    if (!this.historyCapabilities?.includes('search')) throw new ClientError('API_VERSION_UNSUPPORTED', 'Indexed search requires backend 0.9.0 or later.');
+    if (!query.trim() || query.length > 200) throw new ClientError('INVALID_SELECTION', 'Enter 1–200 search characters.');
+    const result = await this.request<SearchPage>(`/repositories/${this.selected!.id}/search?${new URLSearchParams({ q: query.trim(), limit: '20' })}`);
+    if (result.query !== query.trim() || result.kind !== 'all' || result.freshness !== 'not_checked' || result.repository_id !== this.selected!.id || result.generation_id !== null && !UUID.test(result.generation_id ?? '') || !Array.isArray(result.items) || result.items.length > 20 || !count(result.total)) invalid();
+    for (const hit of result.items) {
+      if (!relativePath(hit.path) || hit.content_hash !== null && !HASH.test(hit.content_hash) || !['filename','symbol','lexical'].includes(hit.kind) || !count(hit.score) || !strings(hit.reasons)
+          || hit.line_start !== null && (!count(hit.line_start) || hit.line_start < 1 || !count(hit.line_end) || hit.line_end < hit.line_start)) invalid();
+    }
+    return result;
+  }
+
+  async indexedSource(input: IndexedSourceRequest): Promise<IndexedSource> {
+    await this.verify(true);
+    if (!this.historyCapabilities?.includes('search')) throw new ClientError('API_VERSION_UNSUPPORTED', 'Indexed source requires backend 0.9.0 or later.');
+    if (!input || !object(input) || !relativePath(input.path) || !UUID.test(input.generation_id) || !HASH.test(input.content_hash)) invalid();
+    const start = input.line_start ?? 1, end = Math.min(input.line_end ?? start + 79, start + 199);
+    if (!count(start) || start < 1 || !count(end) || end < start) invalid();
+    const result = await this.request<IndexedSource>(`/repositories/${this.selected!.id}/source?${new URLSearchParams({ path: input.path, generation_id: input.generation_id, content_hash: input.content_hash, line_start: String(start), line_end: String(end) })}`);
+    if (result.repository_id !== this.selected!.id || result.path !== input.path || result.generation_id !== input.generation_id || result.content_hash !== input.content_hash || result.freshness !== 'matched_at_read' || result.source_scope !== 'saved_worktree'
+        || !Array.isArray(result.lines) || !result.lines.length || result.lines.length > 200 || result.line_start !== start || result.line_end !== start + result.lines.length - 1 || result.line_end > end || typeof result.truncated !== 'boolean'
+        || !result.lines.every((line, i) => line.line === start + i && typeof line.text === 'string') || result.lines.reduce((bytes, line) => bytes + Buffer.byteLength(line.text), 0) > 32768 || Buffer.byteLength(JSON.stringify(result.lines)) > 256 * 1024) invalid();
     return result;
   }
 

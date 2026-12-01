@@ -26,6 +26,10 @@ def add_commands(commands, common):
     start.add_argument(
         "--provider", choices=("deterministic", "local_model"), default="deterministic"
     )
+    start.add_argument(
+        "--context-mode", choices=("diff_only", "diff_ast", "related"), default="diff_only"
+    )
+    start.add_argument("--max-related-files", type=int, default=3)
     start.add_argument("--model")
     start.add_argument("--runtime-url", default="http://127.0.0.1:11434")
     start.add_argument("--model-timeout", type=int, default=90)
@@ -151,6 +155,7 @@ def execute(client, args) -> dict:
                 "snapshot_hash": args.snapshot_hash,
                 "provider": args.provider,
                 "local_model": options,
+                "context": {"mode": args.context_mode, "max_related_files": args.max_related_files},
             },
         )
     if args.job_action == "list":

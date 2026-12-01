@@ -31,6 +31,18 @@ export function validateJob(value: unknown, repositoryId: string, detail = true)
   if (result.provider === 'local_model' && (provider !== 'local_model' || result.model !== value.local_model.model)) invalid();
   if (result.provider === 'deterministic' && provider !== 'deterministic') invalid();
   if (result.provider === 'fixture' && result.model !== 'test-fixture') invalid();
+  if (value.context !== undefined && (!record(value.context) || !['diff_only','diff_ast','related'].includes(value.context.mode) || !count(value.context.max_related_files) || value.context.max_related_files < 1 || value.context.max_related_files > 5)) invalid();
+  if (result.context_selection != null) {
+    const selection = result.context_selection;
+    if (!record(selection) || !['diff_only','diff_ast','related'].includes(selection.effective) || selection.requested !== (value.context?.mode ?? 'diff_only') || !count(selection.input_bytes) || selection.input_bytes > 16384
+        || !count(selection.related_files) || selection.related_files > 5 || !Array.isArray(selection.items) || selection.items.length > 40 || !strings(selection.limitations)) invalid();
+    for (const item of selection.items) {
+      if (!record(item) || typeof item.path !== 'string' || item.path.startsWith('/') || item.path.split(/[\\/]/).some((part: string) => part === '..' || part === '.git') || !hash.test(item.content_hash)
+          || !['enclosing_definition','imports','related_candidate'].includes(item.role) || !['staged','unstaged','untracked','saved_worktree'].includes(item.source_scope)
+          || !count(item.line_start) || item.line_start < 1 || !count(item.line_end) || item.line_end < item.line_start || !strings(item.reasons) || typeof item.truncated !== 'boolean') invalid();
+    }
+    if (selection.items.filter((item: Record<string, unknown>) => item.role === 'related_candidate').length !== selection.related_files) invalid();
+  }
   const ids = new Set();
   for (const finding of result.findings) {
     if (!record(finding) || !uuid.test(finding.id) || ids.has(finding.id) || !['PY001','LLM001'].includes(finding.rule_id)
@@ -71,6 +83,13 @@ export function reviewText(job: ReviewJob): string {
       `Runtime-reported prompt/output tokens: ${result.prompt_tokens ?? 'unavailable'} / ${result.completion_tokens ?? 'unavailable'}`, result.summary,
       `${result.files_analyzed}/${result.files_considered} files analyzed; ${result.checks_run} checks; ${result.findings?.length ?? 0} findings.`,
       `Stale at completion: ${result.stale_at_completion ?? 'unknown'} (historical; evidence checks again).`, '');
+    if (result.context_selection) {
+      const selection = result.context_selection;
+      lines.push(`Context selection: requested ${selection.requested}; effective ${selection.effective}; ${selection.input_bytes} bytes; ${selection.related_files} related files.`,
+        `Related source stale at completion: ${result.context_stale_at_completion ?? 'unknown'} (historical).`,
+        ...(selection.items ?? []).map(item => `${item.path}:${item.line_start}-${item.line_end} · ${item.role} · ${item.source_scope}${item.truncated ? ' · truncated' : ''}\nHash ${item.content_hash}\n${item.reasons.join(' ')}`),
+        ...(selection.skipped ?? []).map(item => `Omitted: ${item.path}: ${item.reason}`), '');
+    }
     for (const finding of result.findings ?? []) lines.push(`${finding.rule_id} · ${finding.category} · ${finding.severity} · ${finding.path}:${finding.line_start}-${finding.line_end}`,
       `Finding ID: ${finding.id}`, finding.title, finding.description, finding.evidence, `Suggested action: ${finding.suggested_action}`,
       `Source attribution: ${finding.source_attribution}; ${finding.location_status} after-side location`, '');

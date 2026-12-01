@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
 import { BackendClient, Inspection } from './backendClient';
-import { Finding, JobSummary, ReviewJob, Scope, HistoryFilters, FindingFeedback, LocalModelOptions } from './apiTypes';
+import { Finding, JobSummary, ReviewJob, Scope, HistoryFilters, FindingFeedback, LocalModelOptions, ContextOptions, IndexedSourceRequest } from './apiTypes';
 import { ClientError } from './credentials';
 import { editorLine, resolveWorkspacePath } from './navigation';
 import { pending, retryable, reviewText } from './reviews';
@@ -68,7 +68,8 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
       filterReviews: () => this.filter(), nextReviewPage: () => this.page(20), previousReviewPage: () => this.page(-20),
       rateFinding: (id?: string, rating?: FindingFeedback['rating']) => this.rate(id, rating),
       deleteReview: () => this.remove(false), clearReviewHistory: () => this.remove(true),
-      configureRetention: () => this.configureRetention(),
+      configureRetention: () => this.configureRetention(), searchCode: () => this.searchCode(),
+      openIndexedSource: (input: IndexedSourceRequest) => this.openIndexedSource(input),
     };
     for (const [name, handler] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(`codetrace.${name}`, async (...args: any[]) => {
       try { return await handler(...args); } catch (error) { this.fail(error); throw error; }
@@ -164,6 +165,31 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
     })(), 1000);
   }
 
+  private async searchCode() {
+    const epoch = this.epoch;
+    const { client } = await this.host.connection();
+    const query = await vscode.window.showInputBox({ prompt: 'Search indexed filenames, definitions and identifiers; comments and strings are excluded', ignoreFocusOut: true });
+    if (!query?.trim()) return;
+    const page = await client.search(query);
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
+    if (!page.items.length) { await vscode.window.showInformationMessage('No indexed metadata matched. Refresh the Python index in the dashboard if needed.'); return; }
+    const selected = await vscode.window.showQuickPick(page.items.map(hit => ({ label: hit.symbol ?? hit.path, description: `${hit.kind} · ${hit.path}`, detail: hit.reasons.join(' '), hit })), { placeHolder: 'Historical metadata; opening checks saved source. First 20 results.' });
+    if (!selected || !page.generation_id || !selected.hit.content_hash) return;
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
+    return this.openIndexedSource({ generation_id: page.generation_id, path: selected.hit.path, content_hash: selected.hit.content_hash, line_start: selected.hit.line_start ?? 1, line_end: selected.hit.line_end ?? 80 });
+  }
+
+  private async openIndexedSource(input: IndexedSourceRequest) {
+    const epoch = this.epoch;
+    const { client, root } = await this.host.connection();
+    const source = await client.indexedSource(input);
+    await resolveWorkspacePath(root, source.path);
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
+    const text = [`Saved indexed source: ${source.path}:${source.line_start}-${source.line_end}`, `Hash: ${source.content_hash}`, `Generation: ${source.generation_id}`, 'Source matched at read time; later edits need another check.', source.truncated ? 'Excerpt truncated by bounds.' : '', '', ...source.lines.map(line => `${line.line}  ${line.text}`)].join('\n');
+    await vscode.window.showTextDocument(this.host.snapshot(`indexed/${source.path}.txt`, text), { preview: true });
+    return source;
+  }
+
   private async startModel(): Promise<ReviewJob | undefined> {
     const epoch = this.epoch;
     const { client } = await this.host.connection();
@@ -178,10 +204,17 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
     );
     if (!options) return;
     if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
-    return this.start(undefined, options);
+    const context = await vscode.window.showQuickPick([
+      { label: 'Diff only', mode: 'diff_only' as const, description: 'Bounded changed-line context' },
+      { label: 'Diff and Python structure', mode: 'diff_ast' as const, description: 'Add enclosing definitions and imports' },
+      { label: 'Diff, structure and related candidates', mode: 'related' as const, description: 'Opt in to checked tracked saved-file excerpts' },
+    ], { placeHolder: 'Choose local-model context; related code cannot become finding locations' });
+    if (!context) return;
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
+    return this.start(undefined, options, { mode: context.mode, max_related_files: 3 });
   }
 
-  private async start(scope?: Scope, localModel?: LocalModelOptions): Promise<ReviewJob | undefined> {
+  private async start(scope?: Scope, localModel?: LocalModelOptions, context?: ContextOptions): Promise<ReviewJob | undefined> {
     if (this.busy) return;
     if (scope !== undefined && !['staged', 'unstaged', 'untracked'].includes(scope)) throw new Error('Choose staged, unstaged or explicit untracked scope.');
     scope ??= (await vscode.window.showQuickPick([
@@ -204,7 +237,7 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
         for (const file of paths) await resolveWorkspacePath(root, file);
       }
       if (epoch !== this.epoch || client.repositoryId !== inspection.repository.id) throw new ClientError('REQUEST_CANCELLED', 'Repository selection changed.');
-      const input = { provider: localModel ? 'local_model' as const : 'deterministic' as const, ...(localModel ? { local_model: localModel } : {}), scope, paths, snapshot_hash: scope === 'untracked' ? null : inspection[scope].snapshot_hash };
+      const input = { provider: localModel ? 'local_model' as const : 'deterministic' as const, ...(localModel ? { local_model: localModel, ...(context ? { context } : {}) } : {}), scope, paths, snapshot_hash: scope === 'untracked' ? null : inspection[scope].snapshot_hash };
       const body = JSON.stringify({ repository_id: inspection.repository.id, ...input });
       if (this.attempt?.body !== body) this.attempt = { body, key: randomUUID() };
       const job = await client.startReview(input, this.attempt.key);

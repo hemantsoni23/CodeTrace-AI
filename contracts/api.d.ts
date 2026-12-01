@@ -468,6 +468,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/repositories/{repository_id}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Index */
+        get: operations["search_index_api_v1_repositories__repository_id__search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repositories/{repository_id}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Indexed Source */
+        get: operations["indexed_source_api_v1_repositories__repository_id__source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repositories/{repository_id}/context/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Context */
+        post: operations["preview_context_api_v1_repositories__repository_id__context_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -538,6 +589,121 @@ export interface components {
             untracked: string[];
             /** Files */
             files: components["schemas"]["ChangedFile"][];
+        };
+        /** ContextItem */
+        ContextItem: {
+            /** Path */
+            path: string;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Source Scope
+             * @enum {string}
+             */
+            source_scope: "staged" | "unstaged" | "untracked" | "saved_worktree";
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "enclosing_definition" | "imports" | "related_candidate";
+            /** Line Start */
+            line_start: number;
+            /** Line End */
+            line_end: number;
+            /** Reasons */
+            reasons: string[];
+            /** Truncated */
+            truncated: boolean;
+            /** Generation Id */
+            generation_id?: string | null;
+        };
+        /** ContextOptions */
+        ContextOptions: {
+            /**
+             * Mode
+             * @default diff_only
+             * @enum {string}
+             */
+            mode: "diff_only" | "diff_ast" | "related";
+            /**
+             * Max Related Files
+             * @default 3
+             */
+            max_related_files: number;
+        };
+        /** ContextPreview */
+        ContextPreview: {
+            /**
+             * Repository Id
+             * Format: uuid
+             */
+            repository_id: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "staged" | "unstaged" | "untracked";
+            /** Snapshot Hash */
+            snapshot_hash: string;
+            selection: components["schemas"]["ContextSelection"];
+            /** Model Input */
+            model_input: {
+                [key: string]: unknown;
+            };
+        };
+        /** ContextPreviewCreate */
+        ContextPreviewCreate: {
+            /**
+             * Scope
+             * @default unstaged
+             * @enum {string}
+             */
+            scope: "staged" | "unstaged" | "untracked";
+            /** Paths */
+            paths?: string[];
+            /** Snapshot Hash */
+            snapshot_hash?: string | null;
+            context?: components["schemas"]["ContextOptions"];
+            /**
+             * Max Bytes
+             * @default 8192
+             */
+            max_bytes: number;
+        };
+        /** ContextSelection */
+        ContextSelection: {
+            /**
+             * Requested
+             * @enum {string}
+             */
+            requested: "diff_only" | "diff_ast" | "related";
+            /**
+             * Effective
+             * @enum {string}
+             */
+            effective: "diff_only" | "diff_ast" | "related";
+            /** Input Bytes */
+            input_bytes: number;
+            /**
+             * Related Files
+             * @default 0
+             */
+            related_files: number;
+            /** Generation Id */
+            generation_id?: string | null;
+            /** Items */
+            items?: components["schemas"]["ContextItem"][];
+            /** Skipped */
+            skipped?: components["schemas"]["ContextSkip"][];
+            /** Limitations */
+            limitations?: string[];
+        };
+        /** ContextSkip */
+        ContextSkip: {
+            /** Path */
+            path: string;
+            /** Reason */
+            reason: string;
         };
         /** DiffFile */
         DiffFile: {
@@ -904,6 +1070,11 @@ export interface components {
         };
         /** IndexedFileDetail */
         IndexedFileDetail: {
+            /**
+             * Terms Count
+             * @default 0
+             */
+            terms_count: number;
             /** Path */
             path: string;
             /** Content Hash */
@@ -927,6 +1098,8 @@ export interface components {
             references_count: number;
             /** Limitations */
             limitations: string[];
+            /** Terms */
+            terms?: components["schemas"]["IndexedTerm"][];
             /** Symbols */
             symbols: components["schemas"]["IndexedSymbol"][];
             /** Imports */
@@ -964,6 +1137,11 @@ export interface components {
         };
         /** IndexedFileSummary */
         IndexedFileSummary: {
+            /**
+             * Terms Count
+             * @default 0
+             */
+            terms_count: number;
             /** Path */
             path: string;
             /** Content Hash */
@@ -1005,6 +1183,43 @@ export interface components {
             /** Line End */
             line_end: number;
         };
+        /** IndexedSource */
+        IndexedSource: {
+            /**
+             * Repository Id
+             * Format: uuid
+             */
+            repository_id: string;
+            /**
+             * Generation Id
+             * Format: uuid
+             */
+            generation_id: string;
+            /** Path */
+            path: string;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Source Scope
+             * @default saved_worktree
+             * @constant
+             */
+            source_scope: "saved_worktree";
+            /**
+             * Freshness
+             * @default matched_at_read
+             * @constant
+             */
+            freshness: "matched_at_read";
+            /** Line Start */
+            line_start: number;
+            /** Line End */
+            line_end: number;
+            /** Lines */
+            lines: components["schemas"]["SourceLine"][];
+            /** Truncated */
+            truncated: boolean;
+        };
         /** IndexedSymbol */
         IndexedSymbol: {
             /** Name */
@@ -1024,6 +1239,13 @@ export interface components {
             definition_line: number;
             /** Line End */
             line_end: number;
+        };
+        /** IndexedTerm */
+        IndexedTerm: {
+            /** Term */
+            term: string;
+            /** Frequency */
+            frequency: number;
         };
         /** InstalledModel */
         InstalledModel: {
@@ -1057,6 +1279,7 @@ export interface components {
         };
         /** JobSummary */
         JobSummary: {
+            context?: components["schemas"]["ContextOptions"];
             /**
              * Provider
              * @default deterministic
@@ -1291,11 +1514,6 @@ export interface components {
         /** ReviewCreate */
         ReviewCreate: {
             /**
-             * Repository Id
-             * Format: uuid
-             */
-            repository_id: string;
-            /**
              * Scope
              * @default unstaged
              * @enum {string}
@@ -1306,15 +1524,22 @@ export interface components {
             /** Snapshot Hash */
             snapshot_hash?: string | null;
             /**
+             * Repository Id
+             * Format: uuid
+             */
+            repository_id: string;
+            /**
              * Provider
              * @default deterministic
              * @enum {string}
              */
             provider: "deterministic" | "local_model";
             local_model?: components["schemas"]["LocalModelOptions"] | null;
+            context?: components["schemas"]["ContextOptions"];
         };
         /** ReviewJob */
         ReviewJob: {
+            context?: components["schemas"]["ContextOptions"];
             /**
              * Provider
              * @default deterministic
@@ -1380,6 +1605,9 @@ export interface components {
         };
         /** ReviewResult */
         ReviewResult: {
+            context_selection?: components["schemas"]["ContextSelection"] | null;
+            /** Context Stale At Completion */
+            context_stale_at_completion?: boolean | null;
             /**
              * Provider
              * @default deterministic
@@ -1397,7 +1625,7 @@ export interface components {
              * @default deterministic_ast
              * @enum {string}
              */
-            context_scope: "deterministic_ast" | "changed_lines";
+            context_scope: "deterministic_ast" | "changed_lines" | "diff_ast" | "related";
             /**
              * Context Bytes
              * @default 0
@@ -1460,6 +1688,61 @@ export interface components {
             /** Model */
             model?: string | null;
         };
+        /** SearchHit */
+        SearchHit: {
+            /** Path */
+            path: string;
+            /** Content Hash */
+            content_hash: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "filename" | "symbol" | "lexical";
+            /** Symbol */
+            symbol: string | null;
+            /** Line Start */
+            line_start: number | null;
+            /** Line End */
+            line_end: number | null;
+            /** Score */
+            score: number;
+            /** Reasons */
+            reasons: string[];
+        };
+        /** SearchPage */
+        SearchPage: {
+            /**
+             * Repository Id
+             * Format: uuid
+             */
+            repository_id: string;
+            /** Generation Id */
+            generation_id: string | null;
+            /** Query */
+            query: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "all" | "filename" | "symbol" | "lexical";
+            /** Items */
+            items: components["schemas"]["SearchHit"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /**
+             * Freshness
+             * @default not_checked
+             * @constant
+             */
+            freshness: "not_checked";
+            /** Limitations */
+            limitations: string[];
+        };
         /** ServiceStatus */
         ServiceStatus: {
             /**
@@ -1519,6 +1802,13 @@ export interface components {
             csrf_token: string;
             /** Expires In */
             expires_in: number;
+        };
+        /** SourceLine */
+        SourceLine: {
+            /** Line */
+            line: number;
+            /** Text */
+            text: string;
         };
         /** StopResult */
         StopResult: {
@@ -6132,6 +6422,411 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IndexJob"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    search_index_api_v1_repositories__repository_id__search_get: {
+        parameters: {
+            query: {
+                q: string;
+                kind?: "all" | "filename" | "symbol" | "lexical";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                repository_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchPage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    indexed_source_api_v1_repositories__repository_id__source_get: {
+        parameters: {
+            query: {
+                generation_id: string;
+                path: string;
+                content_hash: string;
+                line_start?: number;
+                line_end?: number;
+            };
+            header?: never;
+            path: {
+                repository_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndexedSource"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    preview_context_api_v1_repositories__repository_id__context_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repository_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContextPreviewCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextPreview"];
                 };
             };
             /** @description Bad Request */

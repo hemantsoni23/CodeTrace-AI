@@ -26,7 +26,7 @@ async function fixture(t: TestContext) {
   }, branch: 'main', head: null, is_active: true, created_at: '', updated_at: '' };
   const snapshot = (scope: string) => ({ repository_id: id, scope, snapshot_hash: hash,
     base_ref: null, captured_at: '', limits: repository.limits, limitations: [], untracked: ['space & name.py'], files: [] });
-  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs', 'history', 'feedback', 'retention', 'local_model'] };
+  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs', 'history', 'feedback', 'retention', 'local_model', 'search', 'context'] };
   const received: { method?: string; url?: string; authorization?: string }[] = [];
   let handler: ((request: IncomingMessage, response: ServerResponse) => boolean) | undefined;
   const server = createServer((request, response) => {
@@ -279,4 +279,35 @@ test('model readiness uses authenticated backend POST and validates the chosen r
   assert.equal((await f.client.inspectModel({ runtime_url: 'http://127.0.0.1:11434', model: 'fixture-code:1', local_only: true })).state, 'ready');
   await assert.rejects(f.client.inspectModel({ runtime_url: 'https://example.test', local_only: true }), /loopback|exact/);
   await assert.rejects(f.client.inspectModel({ runtime_url: 'http://127.0.0.1:11435', local_only: true }), /invalid or incompatible/);
+});
+
+test('indexed search and source bind generation, repository, path, hash and contiguous lines', async t => {
+  const f = await fixture(t); await f.client.connect(f.root);
+  let badHash = false;
+  let sourceText = 'def work():';
+  f.handle((request, response) => {
+    const url = new URL(request.url!, f.address);
+    response.setHeader('Content-Type', 'application/json');
+    if (url.pathname.endsWith('/search')) {
+      response.end(JSON.stringify({ repository_id: id, generation_id: instance, query: url.searchParams.get('q'), kind: 'all', total: 1, limit: 20, offset: 0, freshness: 'not_checked', limitations: [], items: [{ path: 'sample.py', content_hash: hash, kind: 'symbol', symbol: 'work', line_start: 2, line_end: 3, score: 120, reasons: ['Definition match'] }] })); return true;
+    }
+    if (url.pathname.endsWith('/source')) {
+      assert.equal(url.searchParams.get('generation_id'), instance); assert.equal(url.searchParams.get('content_hash'), hash);
+      response.end(JSON.stringify({ repository_id: id, generation_id: instance, path: 'sample.py', content_hash: badHash ? 'b'.repeat(64) : hash, source_scope: 'saved_worktree', freshness: 'matched_at_read', line_start: 2, line_end: 3, lines: [{ line: 2, text: sourceText }, { line: 3, text: '    pass' }], truncated: false })); return true;
+    }
+    return false;
+  });
+  const page = await f.client.search('work & extra');
+  assert.equal(page.items[0].symbol, 'work');
+  assert.ok(f.received.some(item => item.url?.includes('q=work+%26+extra')));
+  const input = { generation_id: instance, path: 'sample.py', content_hash: hash, line_start: 2, line_end: 3 };
+  assert.equal((await f.client.indexedSource(input)).lines[0].line, 2);
+  badHash = true; await assert.rejects(f.client.indexedSource(input), /invalid or incompatible/);
+  badHash = false;
+  await assert.rejects(f.client.indexedSource({ ...input, line_end: 2 }), /invalid or incompatible/);
+  sourceText = 'x'.repeat(32769);
+  await assert.rejects(f.client.indexedSource(input), /invalid or incompatible/);
+  const before = f.received.filter(item => item.url?.includes('/source?')).length;
+  await assert.rejects(f.client.indexedSource({ ...input, path: '../outside.py' }), /invalid or incompatible/);
+  assert.equal(f.received.filter(item => item.url?.includes('/source?')).length, before);
 });

@@ -2,6 +2,7 @@ import hashlib
 import json
 from uuid import uuid4
 
+from .context_models import ContextOptions
 from .errors import ServiceError
 from .storage import Database, now
 
@@ -59,6 +60,9 @@ class JobStore:
         for field in ("paths", "limits", "exclusions"):
             value[field] = json.loads(value.pop(f"{field}_json"))
         value["local_model"] = json.loads(value.pop("provider_options_json", None) or "null")
+        value["context"] = json.loads(
+            value.pop("context_options_json", None) or ContextOptions().model_dump_json()
+        )
         value.setdefault("provider", "deterministic")
         provider_stage = value.pop("provider_stage", None)
         if value["status"] == "running" and provider_stage:
@@ -145,8 +149,8 @@ class JobStore:
             connection.execute(
                 """INSERT INTO jobs (id, repository_id, kind, status, scope, paths_json,
                    snapshot_hash, base_ref, limits_json, exclusions_json, request_hash,
-                   idempotency_hash, retry_of, created_at, provider, provider_options_json)
-                   VALUES (?, ?, 'review', 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   idempotency_hash, retry_of, created_at, provider, provider_options_json, context_options_json)
+                   VALUES (?, ?, 'review', 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     identifier,
                     payload["repository_id"],
@@ -162,6 +166,7 @@ class JobStore:
                     now(),
                     payload.get("provider", "deterministic"),
                     json.dumps(payload["local_model"]) if payload.get("local_model") else None,
+                    json.dumps(payload.get("context", ContextOptions().model_dump())),
                 ),
             )
             connection.commit()

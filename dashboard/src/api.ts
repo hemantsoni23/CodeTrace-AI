@@ -113,6 +113,9 @@ export class ApiClient {
     return this.request<Diff>(`/repositories/${encodeURIComponent(id)}/diff?${query}`, { signal });
   }
 
+  search(id: string, query: string, kind: SearchPage['kind'] = 'all', offset = 0, signal?: AbortSignal) { return this.request<SearchPage>(`/repositories/${encodeURIComponent(id)}/search?${new URLSearchParams({ q: query, kind, limit: '20', offset: String(offset) })}`, { signal }); }
+  indexedSource(id: string, generation: string, path: string, hash: string, start = 1, end = 80, signal?: AbortSignal) { return this.request<IndexedSource>(`/repositories/${encodeURIComponent(id)}/source?${new URLSearchParams({ generation_id: generation, path, content_hash: hash, line_start: String(start), line_end: String(end) })}`, { signal }); }
+  previewContext(id: string, payload: Schemas['ContextPreviewCreate'], signal?: AbortSignal) { return this.request<ContextPreview>(`/repositories/${encodeURIComponent(id)}/context/preview`, { method: 'POST', body: JSON.stringify(payload), signal }); }
   indexStatus(id: string, signal?: AbortSignal) { return this.request<IndexStatus>(`/repositories/${encodeURIComponent(id)}/index`, { signal }); }
   indexFiles(id: string, offset = 0, signal?: AbortSignal) { return this.request<IndexedFilePage>(`/repositories/${encodeURIComponent(id)}/index/files?limit=20&offset=${offset}`, { signal }); }
   indexFile(id: string, path: string, signal?: AbortSignal) { return this.request<IndexedFile>(`/repositories/${encodeURIComponent(id)}/index/file?${new URLSearchParams({ path })}`, { signal }); }
@@ -170,3 +173,9 @@ export type IndexStatus = Schemas['IndexStatus'];
 export type IndexJob = Schemas['IndexJob'];
 export type IndexedFilePage = Schemas['IndexedFilePage'];
 export type IndexedFile = Schemas['IndexedFileDetail'];
+export type SearchPage = Schemas['SearchPage'];
+export type SearchHit = Schemas['SearchHit'];
+export type IndexedSource = Schemas['IndexedSource'];
+export type ContextOptions = Schemas['ContextOptions'];
+export type ContextPreview = Schemas['ContextPreview'];
+export type ContextSelection = Schemas['ContextSelection'];

@@ -20,6 +20,8 @@ export async function run(): Promise<void> {
   assert.ok(!commands.includes('codetrace.restart'), 'stdio restart command is retired');
   assert.ok(commands.includes('codetrace.review'));
   assert.ok(commands.includes('codetrace.reviewModel'));
+  assert.ok(commands.includes('codetrace.searchCode'));
+  assert.ok(commands.includes('codetrace.openIndexedSource'));
   assert.ok(vscode.workspace.isTrusted);
   const result = await vscode.commands.executeCommand<EditorInspection>('codetrace.refresh');
   assert.ok(result);
@@ -114,6 +116,52 @@ export async function run(): Promise<void> {
     assert.equal(vscode.window.activeTextEditor?.document.getText(), reviewSource);
     assert.equal(vscode.window.activeTextEditor?.selection.start.line, modelFinding.line_start - 1);
     console.log(`Model reader verified: ${runtime.model}, ${opened!.result!.latency_ms}ms, ${modelFinding.id}`);
+    const helper = 'def work():\n    return 1\n';
+    await writeFile(path.join(root, 'helpers.py'), helper);
+    const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+    execFileSync('git', ['add', '--', 'helpers.py'], { cwd: root, env: gitEnv });
+    const indexed = await jsonRequest(address, `/api/v1/repositories/${result.repository.id}/index`, 'POST', headers, {});
+    assert.equal(indexed.status, 202);
+    let indexJob = indexed.body;
+    const indexDeadline = Date.now() + 5000;
+    while (['queued', 'running'].includes(indexJob.status) && Date.now() < indexDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      indexJob = (await jsonRequest(address, `/api/v1/index-jobs/${indexJob.id}`, 'GET', headers)).body;
+    }
+    assert.equal(indexJob.status, 'completed');
+    const search = await jsonRequest(address, `/api/v1/repositories/${result.repository.id}/search?q=work&kind=symbol`, 'GET', headers);
+    assert.equal(search.status, 200);
+    const hit = search.body.items.find((item: { path: string }) => item.path === 'helpers.py');
+    assert.ok(hit);
+    const sourceRequest = { generation_id: search.body.generation_id, path: hit.path, content_hash: hit.content_hash, line_start: 1, line_end: 2 };
+    const source = await vscode.commands.executeCommand<import('../src/apiTypes').IndexedSource>('codetrace.openIndexedSource', sourceRequest);
+    assert.equal(source?.freshness, 'matched_at_read');
+    assert.ok(vscode.window.activeTextEditor?.document.getText().includes('def work():'));
+    assert.equal(vscode.window.activeTextEditor?.document.uri.scheme, 'codetrace');
+    await writeFile(path.join(root, 'helpers.py'), 'def changed(): pass\n');
+    await assert.rejects(async () => vscode.commands.executeCommand('codetrace.openIndexedSource', sourceRequest), /Saved source no longer matches/);
+    await writeFile(path.join(root, 'helpers.py'), helper);
+    const expanded = await jsonRequest(address, '/api/v1/reviews', 'POST', headers, {
+      repository_id: result.repository.id, provider: 'local_model',
+      local_model: { runtime_url: runtime.origin, model: runtime.model, local_only: true },
+      context: { mode: 'related' },
+    });
+    assert.equal(expanded.status, 202);
+    let contextJob = expanded.body;
+    const contextDeadline = Date.now() + (process.env.CODETRACE_REAL_MODEL_ORIGIN ? 120000 : 5000);
+    while (['queued', 'running'].includes(contextJob.status) && Date.now() < contextDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      contextJob = (await jsonRequest(address, `/api/v1/jobs/${contextJob.id}`, 'GET', headers)).body;
+    }
+    assert.equal(contextJob.status, 'completed');
+    assert.equal(contextJob.result.context_selection.effective, 'related');
+    assert.equal(contextJob.result.context_stale_at_completion, false);
+    assert.ok(contextJob.result.context_selection.items.some((item: { path: string }) => item.path === 'helpers.py'));
+    await vscode.commands.executeCommand('codetrace.openReview', contextJob.id);
+    assert.ok(vscode.window.activeTextEditor?.document.getText().includes('helpers.py'));
+    assert.equal(await readFile(path.join(root, 'helpers.py'), 'utf8'), helper);
+    assert.equal(execFileSync('git', ['show', ':helpers.py'], { cwd: root, encoding: 'utf8', env: gitEnv }), helper);
+    console.log('Indexed search, checked source/stale refusal and related-context review verified in native host');
   } finally { await runtime.close(); }
   await writeFile(path.join(root, 'sample.py'), 'value = 2\n');
   const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));

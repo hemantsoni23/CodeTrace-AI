@@ -133,6 +133,19 @@ MIGRATIONS = (
             "CREATE INDEX indexed_symbols_name ON indexed_symbols(repository_id, name, path)",
         ),
     ),
+    Migration(
+        6,
+        (
+            "ALTER TABLE jobs ADD COLUMN context_options_json TEXT",
+            """CREATE TABLE indexed_terms (
+                repository_id TEXT NOT NULL, path TEXT NOT NULL, term TEXT NOT NULL,
+                frequency INTEGER NOT NULL CHECK(frequency BETWEEN 1 AND 100000),
+                PRIMARY KEY(repository_id, path, term),
+                FOREIGN KEY(repository_id, path) REFERENCES indexed_files(repository_id, path) ON DELETE CASCADE
+            )""",
+            "CREATE INDEX indexed_terms_lookup ON indexed_terms(repository_id, term, path)",
+        ),
+    ),
 )
 
 
@@ -278,6 +291,11 @@ class Database:
                         "SELECT name, qualified_name, payload_json FROM indexed_symbols LIMIT 1",
                     ):
                         connection.execute(query).fetchone()
+                if MIGRATIONS[-1].version >= 6:
+                    connection.execute("SELECT context_options_json FROM jobs LIMIT 1").fetchone()
+                    connection.execute(
+                        "SELECT term, frequency FROM indexed_terms LIMIT 1"
+                    ).fetchone()
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ServiceError(
                         "DATABASE_SCHEMA_ERROR", "Database relationships failed validation.", 503

@@ -28,3 +28,8 @@ export interface HistoryFilters { status?: string; scope?: string; created_from?
 export type RuntimeProbe = Schemas['RuntimeProbe'];
 export type ProviderReadiness = Schemas['ProviderReadiness'];
 export type LocalModelOptions = Schemas['LocalModelOptions'];
+export type SearchPage = Schemas['SearchPage'];
+export type SearchHit = Schemas['SearchHit'];
+export type IndexedSource = Schemas['IndexedSource'];
+export type ContextOptions = Schemas['ContextOptions'];
+export interface IndexedSourceRequest { generation_id: string; path: string; content_hash: string; line_start?: number; line_end?: number }

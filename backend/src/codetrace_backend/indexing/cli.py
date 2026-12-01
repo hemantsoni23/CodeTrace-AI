@@ -12,7 +12,7 @@ def add_commands(commands, common):
         "index", help="Build and inspect bounded saved-Python index metadata"
     )
     actions = command.add_subparsers(dest="index_action", required=True)
-    for action in ("start", "status", "files", "file", "clear"):
+    for action in ("start", "status", "files", "file", "clear", "search", "source", "context"):
         parser = actions.add_parser(action, parents=[common])
         parser.add_argument("repository_id", type=UUID)
         if action == "start":
@@ -27,6 +27,30 @@ def add_commands(commands, common):
             parser.add_argument("--offset", type=int, default=0)
         elif action == "file":
             parser.add_argument("path")
+        elif action == "search":
+            parser.add_argument("query")
+            parser.add_argument(
+                "--kind", choices=("all", "filename", "symbol", "lexical"), default="all"
+            )
+            parser.add_argument("--limit", type=int, default=20)
+            parser.add_argument("--offset", type=int, default=0)
+        elif action == "source":
+            parser.add_argument("path")
+            parser.add_argument("--generation-id", type=UUID, required=True)
+            parser.add_argument("--content-hash", required=True)
+            parser.add_argument("--line-start", type=int, default=1)
+            parser.add_argument("--line-end", type=int, default=80)
+        elif action == "context":
+            parser.add_argument(
+                "--scope", choices=("staged", "unstaged", "untracked"), default="unstaged"
+            )
+            parser.add_argument("--path", action="append", default=[])
+            parser.add_argument("--snapshot-hash")
+            parser.add_argument(
+                "--mode", choices=("diff_only", "diff_ast", "related"), default="diff_only"
+            )
+            parser.add_argument("--max-bytes", type=int, default=8192)
+            parser.add_argument("--max-related-files", type=int, default=3)
         elif action == "clear":
             parser.add_argument("--yes", action="store_true")
     for action in ("show", "wait", "cancel", "retry"):
@@ -63,7 +87,45 @@ def execute(client, args):
                     "Index job remains pending. Poll again; no cancellation was requested.",
                 )
             time.sleep(min(0.1, max(0, deadline - time.monotonic())))
-    endpoint = f"/api/v1/repositories/{args.repository_id}/index"
+    root = f"/api/v1/repositories/{args.repository_id}"
+    if action == "search":
+        return client.request(
+            "GET",
+            root
+            + "/search?"
+            + urlencode(dict(q=args.query, kind=args.kind, limit=args.limit, offset=args.offset)),
+            response_limit=4 * 1024 * 1024,
+        )
+    if action == "source":
+        return client.request(
+            "GET",
+            root
+            + "/source?"
+            + urlencode(
+                dict(
+                    path=args.path,
+                    generation_id=str(args.generation_id),
+                    content_hash=args.content_hash,
+                    line_start=args.line_start,
+                    line_end=args.line_end,
+                )
+            ),
+            timeout=20,
+        )
+    if action == "context":
+        return client.request(
+            "POST",
+            root + "/context/preview",
+            payload=dict(
+                scope=args.scope,
+                paths=args.path,
+                snapshot_hash=args.snapshot_hash,
+                context=dict(mode=args.mode, max_related_files=args.max_related_files),
+                max_bytes=args.max_bytes,
+            ),
+            timeout=30,
+        )
+    endpoint = root + "/index"
     if action == "start":
         return client.request(
             "POST",

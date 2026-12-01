@@ -2,7 +2,7 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental saved-file indexing is available in the dashboard and CLI. Related-context retrieval, provenance adapters, and evaluations remain planned.
+**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental indexing, filename/symbol/identifier search, checked source excerpts, and explainable AST/related context are available. Preview context without a model, then explicitly select it for local-model reviews. Provenance adapters, comparison, and evaluations remain planned.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
@@ -106,14 +106,14 @@ flowchart TD
 
 **Stage 5 is implemented.** Choose the default offline deterministic reviewer or an explicitly selected local model. The dashboard lists installed models after local-only confirmation and requires a selected-model readiness check. VS Code provides **CodeTrace: Start Local Model Review**, with runtime, confirmation, model and scope prompts. CLI/API use the same persistent jobs, safe failure states and validated evidence. No provider fallback occurs.
 
-Backend **0.8.0**, API **1**, schema **5**; dashboard **0.5.0**, extension **0.5.0**. The additive migration preserves history with a private backup. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
+Backend **0.9.0**, API **1**, schema **6**; dashboard **0.6.0**, extension **0.6.0**. The additive migration preserves history with a private backup. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
 
 An initial **Qwen2.5-Coder 7B** sample on an M4/24 GB Mac completed four tiny reviews in about **8–10 seconds** each. It identified intended issues but also produced a false positive and misleading categories. See the [configuration, exact examples and manual judgment](docs/model-verification.md). Suggestions require review; this sample is not an accuracy benchmark.
 ```mermaid
 flowchart TD
     Submit["Explicit provider + saved scope"] --> Choice{"Provider"}
     Choice -->|Default| Rules["Offline deterministic checks"]
-    Choice -->|Local model| Context["Bounded numbered changed-line context"]
+    Choice -->|Local model| Context["Selected bounded review context"]
     Context --> Ready["Inspect exact local runtime and installed model"]
     Ready --> Model["Non-streaming structured chat"]
     Model --> Validate{"Schema and supplied evidence valid?"}
@@ -126,7 +126,7 @@ flowchart TD
 
 ## Inspect Python structure
 
-Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. Backend **0.8.0/API 1/schema 5**, dashboard **0.5.0**; the compatible extension remains **0.5.0**.
+Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. **6B completes Stage 6** with search, checked source, and optional review context. Current versions: backend **0.9.0/API 1/schema 6**, dashboard/extension **0.6.0**.
 
 ```sh
 backend/.venv/bin/codetrace-server index start "$repo_id" --data-dir /tmp/codetrace-stage6a
@@ -135,7 +135,7 @@ backend/.venv/bin/codetrace-server index wait "$index_job_id" --data-dir /tmp/co
 backend/.venv/bin/codetrace-server index file "$repo_id" orders.py --data-dir /tmp/codetrace-stage6a
 ```
 
-Use a repository UUID registered with that service. The [6A setup/testing walkthrough](docs/stage-6a.md) gives the runnable demo, expected first/unchanged refresh counts, explicit untracked selection, bounds, parse failures, recovery and deletion. Syntax metadata is historical; candidate calls are not resolved dependencies. **6B** adds search and freshness-checked related context for reviews.
+Use a repository UUID registered with that service. The [6A setup/testing walkthrough](docs/stage-6a.md) gives the runnable demo, expected first/unchanged refresh counts, explicit untracked selection, bounds, parse failures, recovery and deletion. Syntax metadata is historical; candidate calls are not resolved dependencies. The [6B testing walkthrough](docs/stage-6b.md) covers search and context preview, including a model-free demo and VS Code commands.
 
 ```mermaid
 flowchart TD
@@ -151,9 +151,33 @@ flowchart TD
     Publish --> Clients["Dashboard and CLI metadata inspection"]
 ```
 
+## Search and inspect review context
+
+In **Index**, search by filename, definition name or Python identifier. Results show selection reasons and historical hashes; opening source checks the current generation, file policy and saved-content hash. **CodeTrace: Search Indexed Code** offers the same checked source in a read-only VS Code document.
+
+In **Reviews**, choose **Diff only**, **Diff + AST** or **Related code**, then **Preview review context**. Preview requires no model and shows supplied excerpts, reasons, bounds and omissions. AST context uses the selected snapshot, including staged content. Related mode adds a few checked tracked worktree candidates from the index. A missing/stale index degrades visibly; it never blocks a first diff/AST review. The chosen mode applies to local-model reviews; PY001 remains independent.
+
+```mermaid
+flowchart TD
+    Scope["Saved review snapshot"] --> Diff["Bounded changed-line context"]
+    Diff --> Mode{"Explicit context mode"}
+    Mode -->|Diff only| Budget["One shared byte budget"]
+    Mode -->|AST or related| AST["Enclosing definitions and imports from snapshot"]
+    AST --> Budget
+    AST -->|Related requested| Search["Rank indexed names and identifiers"]
+    Search --> Fresh["Check generation, tracked policy and current hash"]
+    Fresh --> Budget
+    Budget --> Preview["Offline preview: excerpts, reasons and omissions"]
+    Budget --> Model["Explicit local-model review"]
+    Model --> Evidence["Validate findings against supplied changed lines"]
+    Model --> History["Retain context references, no raw prompt or source"]
+```
+
+Refresh older indexes after upgrading to populate identifier terms. Search is bounded metadata retrieval with heuristic scores; candidate relationships do not resolve Python dependencies. Related source is context, and cannot be used as a finding location. Model suggestions can still be wrong. See the [API reference](docs/api.md) for all **39 operations** and [6B guide](docs/stage-6b.md) for commands and expected results.
+
 ## Architecture roadmap
 
-The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, optional local-model review, both-client controls and an initial real-model sample are implemented. Incremental saved-file indexing is implemented in 6A. Related-context retrieval, provenance, comparison and broader evaluation remain planned.
+The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, optional local-model review, both-client controls and an initial real-model sample are implemented. Stage 6 implements incremental saved-file indexing and bounded, explainable related-context retrieval. Provenance, comparison and broader evaluation remain planned.
 
 ```mermaid
 flowchart LR
@@ -227,7 +251,7 @@ backend/.venv/bin/codetrace-server health --data-dir /tmp/codetrace-stage2b
 backend/.venv/bin/codetrace-server schema --data-dir /tmp/codetrace-stage2b
 ```
 
-The CLI reads the private token file automatically. Detailed health shows a ready schema-4 database, registration count, and unconfigured model. `health --public` returns minimal readiness. The [API reference](docs/api.md) includes all endpoint addresses, request bodies, query fields, responses, authentication, errors, and curl examples; the authenticated OpenAPI schema can be imported into a local API tool.
+The CLI reads the private token file automatically. Detailed health shows a ready schema-6 database, registration count, and unconfigured model. `health --public` returns minimal readiness. The [API reference](docs/api.md) includes all endpoint addresses, request bodies, query fields, responses, authentication, errors, and curl examples; the authenticated OpenAPI schema can be imported into a local API tool.
 
 Create and register a synthetic repository without making a commit:
 
@@ -332,7 +356,7 @@ npm run test:host
 
 After backend setup, the editor test downloads a test editor, matching CI, and owns a disposable backend, profile, and repository. It checks cookie/editor identity and fingerprint parity, scope contents, source diffs, new/deleted-range navigation, untracked inspection, stale rejection, reconnect, unchanged final source/index, and a backend that survives editor exit. The test runner supports current macOS app bundles whose executable is named `Code`.
 
-For the complete Chromium → service restart → real editor workflow, first build the dashboard and install its Chromium dependency, then run `npm --prefix extension run test:vertical`. It checks matching persisted job/finding IDs and evidence in both interfaces.
+For the complete Chromium → service restart → real editor workflow, first build the dashboard and install its Chromium dependency, then run `npm --prefix extension run test:vertical`. It checks matching persisted job/finding IDs and evidence in both interfaces, plus native indexed source, stale-source refusal and related-context results using an explicit synthetic model fixture.
 
 To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applications/Visual Studio Code.app/Contents/MacOS/Code'` before `npm run test:host`.
 
@@ -345,7 +369,7 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | 3 | Dashboard changes workflow and extension migration to the shared API | 3A and 3B implemented; shared review integration completed in 4B. |
 | 4 | Persistent review jobs, offline findings, shared history and feedback | 4A–4C complete: shared deterministic reviews, history, feedback, retention/deletion. |
 | 5 | Optional validated local-model review | 5A–5B complete: validated provider, all-client controls and a documented real-model sample. |
-| 6 | Incremental indexing and explainable related-context retrieval | 6A complete: bounded index jobs and dashboard metadata. 6B retrieval/search next. |
+| 6 | Incremental indexing and explainable related-context retrieval | 6A–6B complete: index jobs, search, checked source and optional AST/related review context. |
 | 7 | Source evidence, opt-in provenance adapter, and run comparison | Planned. |
 | 8 | Labelled evaluation jobs, dashboard comparisons, and hardening | Planned. |
 | 9 | Accessible clients, fresh installation/upgrade, documentation, and demo | Planned. |
@@ -360,7 +384,7 @@ Setup is explicit: `setup-backend.sh` prepares the locked API environment; `setu
 npm --prefix extension run package
 ```
 
-Use VS Code's **Extensions → Install from VSIX** to install `extension/codetrace-local-review-0.5.0.vsix`. It includes the MIT license and HTTP client, with no Python engine or token. Configure the separately started backend and register your trusted workspace first.
+Use VS Code's **Extensions → Install from VSIX** to install `extension/codetrace-local-review-0.6.0.vsix`. It includes the MIT license and HTTP client, with no Python engine or token. Configure the separately started backend and register your trusted workspace first.
 
 [Setup](docs/setup.md) · [Architecture](docs/architecture.md) · [API reference](docs/api.md) · [Database operations](docs/database.md) · [Historical stdio protocol](docs/protocol.md) · [Privacy](docs/privacy.md) · [Delivery stages](docs/stages.md) · [Status](docs/status.md)
 

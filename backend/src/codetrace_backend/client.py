@@ -45,6 +45,15 @@ class LocalClient:
                 error = payload.get("error", {})
                 code = error.get("code") if isinstance(error, dict) else None
                 allowed = {
+                    "INDEX_CHANGED",
+                    "INDEX_JOB_NOT_FOUND",
+                    "INDEX_FILE_NOT_FOUND",
+                    "INDEX_BUSY",
+                    "SOURCE_UNAVAILABLE",
+                    "SOURCE_CHANGED",
+                    "SOURCE_RANGE_INVALID",
+                    "SOURCE_EXCERPT_TOO_LARGE",
+                    "CONTEXT_TIMEOUT",
                     "UNAUTHENTICATED",
                     "ORIGIN_REJECTED",
                     "REQUEST_TOO_LARGE",

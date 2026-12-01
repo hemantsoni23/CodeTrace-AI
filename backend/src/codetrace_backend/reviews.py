@@ -9,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import AwareDatetime
 
+from .context_models import ContextOptions
 from .errors import ServiceError
 from .history import HistoryStore
 from .indexing.builder import IndexBuilder
@@ -16,6 +17,7 @@ from .indexing.store import IndexStore
 from .jobs_store import RETRYABLE, JobStore, fingerprint
 from .providers import provider_for
 from .repositories import MAX_RESPONSE_BYTES, RepositoryService
+from .review_context import ReviewContext
 from .review_rules import ReviewCancelled, checkpoint
 from .schemas import JobPage, JobStatus, ReviewCreate, ReviewJob
 from .storage import now
@@ -23,6 +25,7 @@ from .storage import now
 log = logging.getLogger(__name__)
 MAINTENANCE_INTERVAL = 60
 SAFE_JOB_ERRORS = {
+    "CONTEXT_TIMEOUT": "Context selection exceeded its cooperative deadline. No model call was made.",
     "MODEL_TIMEOUT": "The local-model deadline expired. No fallback or partial findings were retained.",
     "MODEL_OUTPUT_INVALID": "Model output failed schema or supplied-evidence validation after at most one retry.",
     "MODEL_RUNTIME_UNAVAILABLE": "Local runtime unavailable. Start it explicitly and inspect readiness.",
@@ -48,6 +51,7 @@ class ReviewWorker:
         self.store, self.repositories = store, repositories
         self.index_store = IndexStore(store.database)
         self.indexer = IndexBuilder(self.index_store, repositories)
+        self.context = ReviewContext(self.index_store, repositories)
         self.wakeup = asyncio.Event()
         self.stopping = False
         self.unavailable = False
@@ -122,7 +126,26 @@ class ReviewWorker:
             async def stage(value):
                 await asyncio.to_thread(self.store.stage, identifier, value)
 
-            result = await provider_for(job).review(snapshot, self.cancel_flag, stage)
+            provider = provider_for(job)
+            if job["provider"] == "local_model" and job["context"]["mode"] != "diff_only":
+                prepared = await asyncio.to_thread(
+                    self.context.prepare,
+                    job["repository_id"],
+                    snapshot,
+                    ContextOptions.model_validate(job["context"]),
+                    job["local_model"]["max_context_bytes"],
+                    self.cancel_flag,
+                )
+                result = await provider.review(snapshot, self.cancel_flag, stage, prepared=prepared)
+            else:
+                result = await provider.review(snapshot, self.cancel_flag, stage)
+            if result.get("context_selection") and result["context_selection"].get("related_files"):
+                result["context_stale_at_completion"] = await asyncio.to_thread(
+                    self.context.recheck,
+                    job["repository_id"],
+                    result["context_selection"],
+                    self.cancel_flag,
+                )
             checkpoint(self.cancel_flag)
             try:
                 current = await self.repositories.snapshot(
@@ -205,6 +228,8 @@ class ReviewService:
     ) -> dict:
         value = payload.model_dump(mode="json")
         identity = dict(value)
+        if identity["context"] == ContextOptions().model_dump():
+            identity.pop("context")
         if identity["provider"] == "deterministic":
             identity.pop("provider")
             identity.pop("local_model")
@@ -243,6 +268,7 @@ class ReviewService:
                 paths=previous["paths"],
                 provider=previous["provider"],
                 local_model=previous["local_model"],
+                context=previous["context"],
             ),
             key,
             identifier,

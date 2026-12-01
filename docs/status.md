@@ -1,6 +1,30 @@
 # Current status
 
-**Stages 1–5 and checkpoint 6A are implemented.** 6A adds incremental saved-Python index jobs, metadata APIs/CLI and the dashboard Index page. Next is **6B: search and freshness-checked related review context**, after owner testing/push. Provenance adapters, comparison and broader evaluation remain planned.
+**Stages 1–6 are implemented locally.** Checkpoint 6B completes code intelligence with indexed search, checked source, model-free context preview and optional AST/related context for local-model reviews. Next is **7A: evidence labels and provenance contracts**, after owner testing/push. Agent adapters, run comparison and labelled evaluation remain planned.
+
+## Checkpoint 6B
+
+Backend **0.9.0/API 1/schema 6**, dashboard/extension **0.6.0**. Three new operations bring the API to **39**. Schema 6 adds bounded AST identifier-frequency rows and nullable job-context configuration without rebuilding review tables. Legacy results, feedback, retention, generations and submission keys survive migration; default requests preserve old idempotency identities. Older indexes stay readable and request explicit refresh for current identifier metadata.
+
+Filename, definition and identifier search returns ranked historical metadata with reasons/hashes. Source opening checks current generation, root, file policy and content hash, with bounded no-follow reads. Context modes are diff-only, snapshot AST and explicit related candidates. Offline preview uses the same selector as model jobs and creates no job/model call. Related files are currently tracked saved worktree candidates, even for staged reviews; enclosing AST uses the chosen snapshot. A shared input budget, probe/read/count/deadline limits and visible fallback keep retrieval bounded. Findings still require supplied changed after-side evidence. Context references/options/reasons/omissions are retained, while raw source/context/prompts remain transient. Model finding text can quote source.
+
+Verified locally on **1 December 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend suite | **162 passed**. New search/Unicode/paging/SQL/privacy cases; source generation/hash/range/byte/current-policy checks; snapshot AST without an index; related selection/fallback/budget/untracked boundaries; related-only finding rejection; offline preview auth/CSRF/deadline; model consumption and completion staleness; context cancellation/retry; real CLI search/source/preview/stale behavior; schema-5 backup/history/key/index preservation. |
+| Shared Git reader | **20 passed**. |
+| Dashboard unit/component | **33 passed**, including escaped checked source, stale clearing, submitted-query pagination, request cancellation, offline preview and invalidation after scope/budget changes. |
+| Chromium workflows | **8 passed** against a disposable actual backend. New flow exercises two-file indexing/search, checked source/stale refusal, offline related preview, explicit synthetic-model submission, persisted context and checked related source. Desktop/390px screenshots inspected; viewport bounds passed. |
+| Extension unit/navigation | **26 passed**, including indexed source identity/path/range/byte limits and context metadata/finding membership. |
+| Native SDK integration | Passed actual backend/cookie/editor identity, fingerprint, feedback, restart and removal parity. |
+| Installed native extension | **0.6.0 VSIX passed** in an isolated VS Code 1.148.0 profile: Chromium → restart → native shared review/finding/feedback, synthetic model evidence, indexed source/stale refusal, related-context result, unchanged final source/index and backend surviving editor exit. Native search/context prompt clicking was not automated; source commands/results were exercised in the actual host. |
+| Setup/contracts/build/package/lint | Offline locked upgrade reused existing dependencies; no new dependency. Generated contracts, production dashboard build, editor compilation, Ruff check/format and whitespace checks passed. Final MIT/client-only VSIX contains 15 files and no engine, tests or credentials. |
+| Documented demo | Two files/two symbols: first refresh parsed 2, second reused 2. All three preview modes produced expected effective modes; related candidate was helpers.py, PY001 was orders.py:6–7, previews created no jobs, source/Git preserved. |
+| Documentation | **32 Markdown files/links/fences, 29 JSON examples, all 39 API operations and 20 Mermaid diagrams checked.** README, API, setup, architecture, database, privacy, stages, testing walkthrough and decision updated. |
+| Model/CI scope | New model flows used explicit synthetic fixtures. No new real-model quality/latency or hosted CI claim. Global Ollama/model configuration and lifecycle were unchanged. |
+
+Use the [6B walkthrough](stage-6b.md) to upgrade and test search/context without a model, then optionally select your separately installed local-only model. The [API reference](api.md) includes all three new addresses, request/query shapes, examples, response fields and safe errors. Context scores/links are heuristics, not resolved Python dependencies or relevance probabilities. Completion checks are historical observations; later edits require checking again. No project staging/commit/push occurred. Stop here for owner testing/push before 7A.
 
 ## Checkpoint 6A
 
