@@ -234,6 +234,14 @@ Verified locally on 28 November 2026:
 
 The [API reference](api.md) covers every implemented endpoint and request/response contract. Use the [2B walkthrough](stage-2b.md) to test registration, inspection, restart, backup, and removal. The [database guide](database.md) describes failure/rollback handling.
 
+## Dashboard CI startup handling
+
+The [reported dashboard run](https://github.com/hemantsoni23/CodeTrace-AI/actions/runs/46585494781) timed out waiting 20 seconds for the test backend's health endpoint, before browser tests started. That excerpt does not identify the stalled phase. The run returned 404 through the available unauthenticated GitHub API/browser session, so its full hosted logs were not inspected. A local `CI=true` reproduction passed all nine workflows with the original limit; hosted slowness remains an inference rather than a confirmed root cause.
+
+The harness now permits 120 seconds for health readiness, streams unbuffered startup phases and Uvicorn lifecycle output, and dumps Python thread stacks at 90 seconds if initialization has not completed. Fixture Git commands are isolated from global/system configuration and bounded at 15 seconds. The CI browser step enables `pw:webserver` readiness diagnostics and has a ten-minute outer limit. Health gating, fresh-service ownership, browser-test timeouts and production behavior remain unchanged.
+
+Verified locally on **1 December 2026**: all **9 browser workflows passed** in CI mode with the updated harness; a simulated 25-second cold start reproduced the original 20-second failure and passed with the new limit; a stalled fixture Git process failed at its 15-second bound with its startup phase visible. Dashboard production build, Ruff check/format, documentation checks and diff checks passed. No hosted success is claimed; the owner must push and run the updated workflow. No project staging/commit/push occurred.
+
 ## Extension CI launch fix
 
 The macOS extension job failed before startup because `@vscode/test-electron` 2.5.2 expected `Contents/MacOS/Electron`; current VS Code bundles use `Contents/MacOS/Code`. The dependency and npm lockfile now select 3.1.0, which resolves the executable from the app bundle metadata ([upstream fix](https://github.com/microsoft/vscode-test/issues/349)). CI already uses the required Node 22.

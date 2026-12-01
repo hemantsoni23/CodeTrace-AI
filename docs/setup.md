@@ -30,6 +30,18 @@ For frontend editing, run `npm --prefix dashboard run watch` alongside the backe
 
 For browser tests, run `npm --prefix dashboard exec -- playwright install chromium`, then `npm --prefix dashboard run test:e2e`. The harness owns a disposable backend and synthetic repositories; do not point it at a normal service or repository. Its default port is 8899, configurable with `CODETRACE_E2E_PORT`. Generated reports and builds are ignored.
 
+### Browser test startup
+
+Playwright waits up to 120 seconds for the disposable backend's `/api/v1/health` response. It does not reuse an existing service or replace readiness checks with a sleep. Python output is unbuffered; fixture imports, Git setup, synthetic runtime and database/worker startup are logged. Git setup uses isolated process configuration and a 15-second command timeout; no global Git files are changed. If initialization stalls for 90 seconds, Python prints its thread stacks before the overall startup deadline.
+
+From the project root, reproduce CI diagnostics with:
+
+```sh
+CI=true DEBUG=pw:webserver npm --prefix dashboard run test:e2e
+```
+
+The dashboard CI step already enables these readiness diagnostics and has a ten-minute outer limit. A startup timeout occurs before browser tests begin. Check the last fixture phase and HTTP probe result to distinguish initialization delays, a failed process and an unavailable listener. Changing this startup allowance does not increase individual browser-test timeouts. A port collision remains an explicit error; choose another `CODETRACE_E2E_PORT` rather than reusing a normal service.
+
 ## VS Code extension
 
 Run `sh scripts/setup-dev.sh` to install locked extension dependencies, copy the MIT license, clean generated output, and compile TypeScript. Backend setup is separate. No Python interpreter is needed inside the extension runtime.
