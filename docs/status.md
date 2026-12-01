@@ -1,6 +1,26 @@
 # Current status
 
-**Stages 1–6, checkpoint 7A and substage 7B.1 are implemented locally.** 7B.1 adds a dated Codex capability assessment and a supplied-example inspector. Next is **7B.2: opt-in real capture validation**, after owner testing/push and a concrete configuration proposal; 7C comparison and Stage 8 evaluation remain planned. No real agent adapter/hook is supported or enabled.
+**Stages 1–6, checkpoint 7A and substage 7B.1 are implemented locally. 7B.2 preparation is implemented; live validation awaits explicit configuration approval.** A standalone disposable lab can collect bounded supplied pre/post metadata and one synthetic file's hashes. No active hook or real agent/model session was run. 7C comparison and Stage 8 evaluation remain planned; the production adapter remains unsupported/disabled.
+
+## Checkpoint 7B.2 preparation
+
+Backend **0.12.0/API 1/schema 7**, dashboard/extension **0.8.0**. The new standalone `codetrace-codex-lab` entry point has no backend connection, HTTP route, migration or new dependency. The API remains **45 operations/36 paths**. Preparation creates a new private temporary workspace outside existing Git workspaces, one synthetic sample.py, private metadata/SQLite and an inactive, reviewable pre/post hook proposal. Active configuration is not installed.
+
+The collector validates the exact workspace and narrow pre/post metadata, samples only the fixed watched file and stores hashes/correlation/tool/time/optional supplied model/response-presence metadata. It never executes the supplied command or reads transcripts. Source bytes and raw command/output/JSON/IDs are discarded. One hundred observations, 64 KiB input/file bounds, no-follow/single-link/identity checks and transactional SQLite bound the experiment. Missing/reordered/duplicate/overlapping hooks and tool/model disagreement are incomplete/ambiguous. Reports always keep attribution unknown and capture unverified/unsupported.
+
+Verified locally on **1 December 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend regression suite | **196 passed**, including **12 lab tests** for inactive/private/quoted proposals; hash-only retention; no execution; invalid/oversized/wrong-root input; shell/MCP metadata; missing/reordered/duplicate/overlapping callbacks; tool/model disagreement; source-read races; missing/symlink/hardlink/FIFO/oversized/non-UTF-8 files; replaced/unsafe state; capacity; concurrent processes; actual quiet collector/report CLI. |
+| Final focused lab suite | **12 passed** again after hardening corrupt-manifest handling. |
+| Environment | Initial restricted regression run could not bind 29 disposable test sockets. The same complete suite passed with loopback permissions; no user service or global model was used. |
+| Setup/contracts/lint | Offline lock/sync updated the backend and installed its CLI using cached dependencies; dependency versions unchanged. Shared API contract and Ruff check/format passed. |
+| Documentation and demo | **39 Markdown files/links/fences, 37 JSON examples, all 45 HTTP operations and 28 Mermaid diagrams checked.** The installed-CLI walkthrough passed inactive prepare → exact guide-generated pre/post inputs → quiet collection → unknown/unchanged report, preserving source and creating no active hook. README/API/setup/architecture/privacy/database/stages, [guide](stage-7b-2.md) and [decision](decisions/0012-isolated-codex-validation-lab.md) updated. |
+| Existing clients | **1 actual editor SDK integration test passed** against backend 0.12.0. Client code/package versions unchanged. This preparation adds no client UI or HTTP operation; previous checkpoint browser/native evidence remains historical, rather than a new live-capture result. |
+| Live gate | A fresh reviewable lab was prepared with zero observations and no active .codex/hooks.json. Actual activation, ordinary Codex hook trust and a small synthetic real-agent session await explicit approval. No production capture or recorded attribution is claimed. |
+
+**7B.2 is not complete.** The specification requires showing the configuration/recording method before enabling an adapter. Review the [7B.2 proposal](stage-7b-2.md) before authorizing the isolated experiment. No project staging/commit/push occurred.
 
 ## Checkpoint 7B.1
 
@@ -280,7 +300,7 @@ Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lo
 
 ## Environment and limitations
 
-Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.11.0 with API version 1 and database schema 7; dashboard/extension are 0.8.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.12.0 with API version 1 and database schema 7; dashboard/extension are 0.8.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.

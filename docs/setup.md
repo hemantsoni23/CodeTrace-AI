@@ -18,7 +18,7 @@ The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkt
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.11.0 uses schema 7. An existing schema-1–6 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.12.0 uses schema 7. An existing schema-1–6 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -109,3 +109,9 @@ Backend 0.11.0/API 1/schema 7 and dashboard/extension 0.8.0 add a dated adapter 
 In **Provenance → Provenance adapter support**, inspect the inactive assessment and optionally load a synthetic JSON example. The inspector does not capture activity or enable hooks; raw commands/output/IDs are discarded and source attribution stays unknown. **CodeTrace: Inspect Provenance Adapter Support** opens the same assessment as a read-only native document. CLI equivalents are `provenance adapters` and `provenance codex-inspect REPOSITORY_ID --event-file FILE`, with `-` for stdin. Example inputs are bounded to 16 KiB in the UI/CLI.
 
 The [7B.1 walkthrough](stage-7b-1.md) covers the model-free demo and [capability report](codex-capability-investigation.md) records evidence, uncertainty and the 7B.2 validation gate. No agent configuration, hook, transcript or Git-note setup is installed. The example inspector is not an executable capture hook.
+
+## Disposable Codex validation lab
+
+Backend **0.12.0** adds a separate experimental CLI; schema 7 and the existing clients remain compatible. After backend setup, run `backend/.venv/bin/codetrace-codex-lab prepare /tmp/codetrace-codex-lab` with a new directory. This only creates a synthetic workspace, private metadata/database and inactive proposed-hooks.json. It starts no service/agent/model and writes no active hook. Use `report --lab DIRECTORY` to inspect the empty lab or metadata from explicitly supplied test input.
+
+Follow the [7B.2 guide](stage-7b-2.md) before considering activation. Live validation is pending a concrete owner-approved configuration and ordinary Codex review/trust. The collector watches only sample.py; it is not a production adapter, API collector or repository scanner. A normal Codex session has its own account, model and retention behavior; it is separate from CodeTrace's local review runtime. No global settings need modification for the proposed project-local experiment.

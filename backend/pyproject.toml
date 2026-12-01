@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "codetrace-backend"
-version = "0.11.0"
+version = "0.12.0"
 description = "Local API and service lifecycle for CodeTrace"
 requires-python = ">=3.11"
 license = "MIT"
@@ -22,6 +22,7 @@ codetrace-engine = {path = "../engine", editable = true}
 
 [project.scripts]
 codetrace-server = "codetrace_backend.cli:main"
+codetrace-codex-lab = "codetrace_backend.provenance.codex_lab:main"
 
 [dependency-groups]
 dev = ["ruff>=0.14,<1"]

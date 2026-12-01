@@ -75,7 +75,7 @@ Canonical workspace matching scans paginated registrations and requires the exac
 
 Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
 
-`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.8.0/API 1; backend 0.11.0 uses database schema 7. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.8.0/API 1; backend 0.12.0 uses database schema 7. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
 
 ## Current implementation: 4A review jobs
 
@@ -216,6 +216,25 @@ flowchart LR
 
 No raw input/event/job/setting is persisted, and there is no enable/disable or ingestion operation. Schema 7 and the fixture-only store guard remain. The dashboard invalidates obsolete inspection requests and clears raw examples after success; the native client verifies that the assessment cannot silently claim supported/enabled capture. Current sources and local versioned exports are documented in the [investigation](codex-capability-investigation.md). Real capture/configuration validation is 7B.2, subject to explicit opt-in; see the [decision](decisions/0011-codex-capability-inspection.md) and [walkthrough](stage-7b-1.md).
 
+## 7B.2 preparation: isolated validation lab
+
+The separate `codetrace-codex-lab` entry point has no backend connection. Preparing a lab creates a fresh private temporary directory outside existing Git workspaces, one synthetic sample.py, a workspace identity manifest, a bounded metadata SQLite database and an inactive hook proposal. It does not create .codex/hooks.json. Active configuration and a real Codex session require a reviewed proposal, explicit opt-in and normal hook trust.
+
+```mermaid
+flowchart LR
+    Prepare["Prepare disposable lab"] --> Proposal["Inactive hook proposal"]
+    Proposal -. "Owner approval and Codex trust" .-> Hooks["Pre/post callbacks"]
+    Hooks --> Bound["Validate metadata and exact workspace"]
+    Bound --> Watch["Hash only synthetic sample.py"]
+    Watch --> Store["Private bounded lab metadata"]
+    Store --> Report["Pairs, omissions and unknown attribution"]
+    Raw["Raw command, output and source"] --> Discard["Discard after processing"]
+```
+
+Callbacks are synchronous with a five-second proposed timeout, emit no decisions/context and fail open for handled collection errors. SQLite transactions serialize at most 100 observations and fixed diagnostic counts. Reads use no-follow/nonblocking descriptors, regular/single-link checks, size/UTF-8 bounds, workspace identity and before/after file identity checks. Shell/MCP commands are not parsed or executed: every accepted callback samples the same one-file watch target. A missing callback, duplicate, reorder, tool/model disagreement or overlap remains incomplete/ambiguous; a changed hash does not establish tool success or authorship.
+
+No production event-store guard, source-label resolution, job/index pipeline, HTTP route or client behavior changes. This tool prepares evidence collection; it cannot mark live validation complete or promote itself to a supported adapter. See the [decision](decisions/0012-isolated-codex-validation-lab.md) and [7B.2 guide](stage-7b-2.md).
+
 ## Target shared platform
 
 ```mermaid
@@ -249,7 +268,7 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 1. **2A–2B complete:** the backend, CLI, API/authentication, migrations, and repository registry exist. The backend reuses the engine package.
 2. **3A complete:** `dashboard/` provides the same-origin authentication/repository/change workflow.
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
-4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B complete:** search, checked source and optional AST/related review context. **7A complete:** explicit source labels, evidence views and fixture contracts. **7B.1 complete:** dated Codex capability assessment and noncapturing example inspector. **7B.2 next:** explicit opt-in and real capture validation.
+4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B complete:** search, checked source and optional AST/related review context. **7A complete:** explicit source labels, evidence views and fixture contracts. **7B.1 complete:** dated Codex capability assessment and noncapturing example inspector. **7B.2 preparation implemented:** isolated validation lab; live activation and capture validation await configuration opt-in.
 
 Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented; history comparison/real adapters/evaluation functionality remains planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
 

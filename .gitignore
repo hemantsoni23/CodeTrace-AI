@@ -235,6 +235,8 @@ dashboard/test-results/
 *.sqlite3-*
 *.sqlite3.*.bak
 evaluation-results.json
+codex-lab-report*.json
+proposed-hooks.json
 
 # Ruff stuff:
 .ruff_cache/

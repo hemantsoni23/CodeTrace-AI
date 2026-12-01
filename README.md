@@ -106,7 +106,7 @@ flowchart TD
 
 **Stage 5 is implemented.** Choose the default offline deterministic reviewer or an explicitly selected local model. The dashboard lists installed models after local-only confirmation and requires a selected-model readiness check. VS Code provides **CodeTrace: Start Local Model Review**, with runtime, confirmation, model and scope prompts. CLI/API use the same persistent jobs, safe failure states and validated evidence. No provider fallback occurs.
 
-Backend **0.11.0**, API **1**, schema **7**; dashboard **0.8.0**, extension **0.8.0**. The additive migration preserves history with a private backup. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
+Backend **0.12.0**, API **1**, schema **7**; dashboard **0.8.0**, extension **0.8.0**. Schema upgrades preserve history with a private backup; 0.11.0 → 0.12.0 needs no migration. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
 
 An initial **Qwen2.5-Coder 7B** sample on an M4/24 GB Mac completed four tiny reviews in about **8–10 seconds** each. It identified intended issues but also produced a false positive and misleading categories. See the [configuration, exact examples and manual judgment](docs/model-verification.md). Suggestions require review; this sample is not an accuracy benchmark.
 ```mermaid
@@ -126,7 +126,7 @@ flowchart TD
 
 ## Inspect Python structure
 
-Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. **6B completes Stage 6** with search, checked source, and optional review context. Current versions: backend **0.11.0/API 1/schema 7**, dashboard/extension **0.8.0**.
+Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. **6B completes Stage 6** with search, checked source, and optional review context. Current versions: backend **0.12.0/API 1/schema 7**, dashboard/extension **0.8.0**.
 
 ```sh
 backend/.venv/bin/codetrace-server index start "$repo_id" --data-dir /tmp/codetrace-stage6a
@@ -210,7 +210,7 @@ flowchart LR
     Live["Live pre/post capture validation"] -. later opt-in .-> Adapter["Future supported adapter"]
 ```
 
-**7B.2** will require a concrete configuration review and explicit opt-in before any live hook setup. Until that verification exists, file-level or line-level recorded attribution is not claimed.
+**7B.2 preparation** adds `codetrace-codex-lab`, a disposable one-file validation tool. `prepare` creates an inactive hook proposal outside existing Git workspaces; `collect` retains bounded file hashes and correlation metadata; `report` exposes missing, duplicate, reordered or overlapping observations. Nothing is imported into the backend. The [7B.2 guide](docs/stage-7b-2.md) describes the exact recording method, proposed configuration and scoped cleanup. **Live validation is pending explicit configuration approval and normal Codex hook trust.** Recorded file/line attribution is not claimed.
 
 ## Architecture roadmap
 
@@ -407,7 +407,7 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | 4 | Persistent review jobs, offline findings, shared history and feedback | 4A–4C complete: shared deterministic reviews, history, feedback, retention/deletion. |
 | 5 | Optional validated local-model review | 5A–5B complete: validated provider, all-client controls and a documented real-model sample. |
 | 6 | Incremental indexing and explainable related-context retrieval | 6A–6B complete: index jobs, search, checked source and optional AST/related review context. |
-| 7 | Source evidence, opt-in provenance adapter, and run comparison | 7A complete: exact-snapshot labels, evidence views and fixture contract. 7B.1 capability inspection complete; 7B.2 live capture validation next. |
+| 7 | Source evidence, opt-in provenance adapter, and run comparison | 7A/7B.1 complete. 7B.2 validation lab prepared; live validation awaits configuration opt-in. |
 | 8 | Labelled evaluation jobs, dashboard comparisons, and hardening | Planned. |
 | 9 | Accessible clients, fresh installation/upgrade, documentation, and demo | Planned. |
 

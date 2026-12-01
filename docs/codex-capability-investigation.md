@@ -58,3 +58,9 @@ Before enabling any capture:
 6. Supply disable/uninstall instructions that remove only owned configuration and preserve unrelated hooks.
 
 No proposed hook is enabled by 7B.1 and no trust bypass is used. The [7B.1 walkthrough](stage-7b-1.md), [API](api.md) and [decision](decisions/0011-codex-capability-inspection.md) describe the runnable inspection checkpoint.
+
+## 7B.2 preparation update
+
+Rechecked the same official hooks guide and local CLI version **0.171.0-alpha.13.2** on 1 December 2026. The guide documents trusted-project .codex/hooks.json, normal exact-definition review/trust, synchronous pre/post callbacks and exit 0 with no output. These inform the proposed isolated lab configuration; they are not an observed runtime result.
+
+The [7B.2 lab](stage-7b-2.md) is implemented with an inactive proposal, private bounded one-file hash/metadata collector, unknown attribution and no production import. Synthetic tests exercise concurrency, failure and privacy boundaries. The actual proposed file is reviewable before any activation. No active hook/configuration was written and no real agent turn or transcript was inspected. Live patch/shell/MCP behavior remains unvalidated, so the original unsupported/disabled product assessment still applies.

@@ -106,3 +106,9 @@ Labels/events do not reference review jobs or index generations. Review retentio
 ## Backend 0.11.0 inspection-only changes
 
 Checkpoint 7B.1 retains schema 7 and adds no table/migration or capture setting. Adapter assessments are built-in dated metadata. Supplied hook examples are processed in memory and never inserted into provenance_events, labels or jobs. The existing fixture-only insertion guard remains; no public ingestion API is added. Upgrading an existing schema-7 data directory preserves the same database and stored IDs/results. See the [7B.1 guide](stage-7b-1.md).
+
+## Backend 0.12.0 disposable lab storage
+
+7B.2 preparation keeps the backend at schema 7. The standalone lab has its own private observations.sqlite3 outside registered repositories and service data. It stores at most 100 pre/post metadata observations (hashed IDs, phase, tool, supplied model, time, file-state/hash and response-presence flag), plus bounded diagnostic categories/counts. It contains no source, diff, raw payload, command/output, prompt, transcript or API token. Workspace identity/path and synthetic seed source live in the separate private lab directory.
+
+This is experimental validation state, not a migration or provenance_events ingestion path. Backend backup/retention/deletion does not manage it. Stop the lab session and remove only its owned files to discard it; deleting the lab before removing active project-local hook configuration would leave broken callback commands. The [7B.2 guide](stage-7b-2.md) describes the inactive default and scoped cleanup. SQLite journaling, open processes and independent Codex session storage remain separate retention considerations.

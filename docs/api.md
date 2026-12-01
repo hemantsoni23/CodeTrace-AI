@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **7B.1**
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.11.0` |
+| Service version | `0.12.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -139,7 +139,7 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.11.0",
+  "service_version": "0.12.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
   "capabilities": ["adapter_inspection", "provenance", "context", "search", "indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
@@ -1304,3 +1304,17 @@ curl --fail-with-body --request POST --header @"$api_auth_file" \
 ```
 
 The example request file must contain the `{event: ...}` wrapper. CLI `provenance codex-inspect` accepts only the inner event object from an explicitly selected file or stdin and adds the wrapper. CLI/UI impose an additional **16 KiB whole-example bound**; CLI errors are HOOK_EXAMPLE_TOO_LARGE/INVALID_HOOK_EXAMPLE, with exit 1 and no raw echo. CLI examples are not discovered from agent logs/configuration. The inspector's ordinary JSON response is not a Codex hook decision/collector response; it must not be installed as an active hook command. See [7B.1 testing](stage-7b-1.md), [privacy](privacy.md) and the [decision](decisions/0011-codex-capability-inspection.md).
+
+## Standalone Codex validation lab (7B.2 preparation)
+
+Backend package **0.12.0** also installs `codetrace-codex-lab`. This is an offline experimental CLI, with **no HTTP address, service token, database migration or new API operation**. The API remains **45 operations/36 paths**, and its assessment still reports capture unsupported/disabled. The lab does not ingest events into the backend or enable production attribution.
+
+| Command | Input | Output / failure behavior |
+| --- | --- | --- |
+| `codetrace-codex-lab prepare DIRECTORY` | New private directory under an OS temporary root, outside existing Git workspaces. | JSON with canonical workspace/proposal/destination paths and active_configuration_written false. Creates one synthetic sample.py and private lab metadata/SQLite. Does not install hooks. Existing targets are refused. |
+| `codetrace-codex-lab collect --lab DIRECTORY` | One UTF-8 JSON object on stdin, at most 64 KiB; same narrow pre/post metadata subset as the inspector. Exact lab-workspace cwd, canonical apply_patch/Bash or mcp__ tool name required. | No stdout/stderr, exit 0 for handled collection errors so it supplies no blocking/permission decision. Valid observations retain metadata plus the watched sample.py fingerprint. Fixed diagnostics record eligible validation failures. Unavailable/corrupt/locked lab state may prevent diagnostics. |
+| `codetrace-codex-lab report --lab DIRECTORY` | Existing intact private lab. | Explicit JSON with bounded observations/pairs, diagnostic counts and the current watched-file fingerprint. Attribution unknown, capture_verified/capture_supported false. Invalid state fails with fixed CODEX_LAB_INVALID, exit 1, without raw input/errors. |
+
+At most **100 observations** are retained. Each snapshot reads at most **64 KiB + 1 byte** from the fixed regular, single-link UTF-8 `sample.py`; symlinks, hardlinks, nonregular files, changed reads, unsupported encoding and oversized files have no content hash. Root identity is bound when preparing the lab. File content is transient; there are no stored diffs/ranges. Raw command/output/transcript fields and unhashed IDs are discarded. Hashes are correlation/content identifiers, not encryption or process attestation.
+
+Pair statuses are `incomplete`, `ambiguous`, `file_unavailable`, `fingerprint_changed` and `fingerprint_unchanged`. A pair is ambiguous for reordered phases, duplicate phases, changed tool/model metadata or overlapping invocations. Fingerprint changes are observations between callbacks; neither tool success nor exclusive responsibility is inferred. Missing response/model metadata is not reconstructed. Current-file equality cannot prove continuous edit history or rule out an edit followed by undo. See the [lab guide](stage-7b-2.md) for explicit proposal review, activation approval, normal hook trust and owned-file cleanup.
