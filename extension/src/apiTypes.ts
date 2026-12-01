@@ -38,3 +38,5 @@ export type ProvenanceReport = Schemas['ProvenanceReport'];
 export type SourceLabel = Schemas['SourceLabel'];
 export type LabelCreate = Schemas['LabelCreate'];
 export type LabelPage = Schemas['LabelPage'];
+
+export type AdapterCapabilities = Schemas['AdapterCapabilities'];

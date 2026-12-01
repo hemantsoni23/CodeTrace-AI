@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **7A**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 43 API operations, including history, feedback, retention, local-model readiness and saved-file indexing, search, checked source and context preview. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **7B.1**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 45 API operations, including history, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **7A**, 
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.10.0` |
+| Service version | `0.11.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -139,12 +139,12 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.8.0",
+  "service_version": "0.11.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
-  "capabilities": ["indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
+  "capabilities": ["adapter_inspection", "provenance", "context", "search", "indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
   "database": "ready",
-  "schema_version": 5,
+  "schema_version": 7,
   "registered_repositories": 1,
   "model": "not_configured",
   "review_worker": "idle"
@@ -1212,3 +1212,95 @@ Event IDs/workspace IDs are UUIDs. Adapter/version and optional independent agen
 Fixture normalization adds `origin:"fixture"`, target scope/snapshot, `mapping_status` (`exact_file`, `exact_hunk`, `unmapped`, `ambiguous`) and fixed explanatory `notes`. Mapping requires exact pre/post hashes, bounded 64 KiB/1000 lines per side and an exact operation/range match for a hunk. Missing hashes, staged scope, renames and later edited/moved/undone content stay unmapped; unchanged transitions/range mismatches are ambiguous. A matching file-only event is not line authorship. Fixture events never establish recorded_ai/mixed_recorded, including overlaps. No snapshot/lineage survives arbitrary edits. Internal fixture storage is capped at 500 events/repository and rejects nonfixture insertion; IDs cannot be rebound to different evidence.
 
 The existing Finding.source_attribution stays `unknown` in immutable review results. Both clients inspect source labels separately using the stored review fingerprint. Review provider/model identity is independent of source labels and event identities. See the [7A guide](stage-7a.md), [privacy](privacy.md) and [decision](decisions/0010-snapshot-source-labels.md).
+
+## Codex capability and example inspection (7B.1)
+
+Backend **0.11.0/API 1/schema 7** adds two operations (**45 total**), without a database migration. Capture remains unsupported/disabled. The endpoints neither launch/detect Codex nor enable hooks, read transcripts or insert provenance. This is a dated assessment and explicit-example inspector; real capture requires the later 7B.2 opt-in/validation checkpoint.
+
+| Method | Address | Success | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/provenance/adapters` | 200 | Dated adapter assessment, not installed runtime discovery. |
+| POST | `/api/v1/repositories/{repository_id}/provenance/codex/inspect` | 200 | Inspect supplied hook metadata/header hints without capture or persistence. |
+
+### GET /api/v1/provenance/adapters
+
+**Address:** `http://127.0.0.1:8765/api/v1/provenance/adapters`. Authenticated read; no body/query or repository registration required. Returns **200** AdapterCapabilities. Representative shape (limitations abbreviated):
+
+```json
+{
+  "items":[{
+    "id":"codex_hooks","agent_name":"Codex","state":"capture_not_validated",
+    "supported":false,"enabled":false,"reviewed_at":"2026-12-01",
+    "reviewed_cli_version":"0.171.0-alpha.13.2","runtime_detection":"not_performed",
+    "sources":["https://learn.chatgpt.com/docs/hooks","https://learn.chatgpt.com/docs/app-server"],
+    "tool_paths":[{"path":"apply_patch","status":"documented_hooks","limitation":"No real pre/post capture has been validated."}],
+    "limitations":["Dated assessment only; no live detection, hook setup or authorship claim."]
+  }]
+}
+```
+
+The full response describes apply_patch, shell/unified-exec, MCP/editor and manual/paste paths. Path status is `documented_hooks`, `not_validated` or `not_observed`, with a reason. Reviewed CLI/version/date describe the investigation, not the running user's installed software or universal compatibility. Support/enabled remain literal false; the candidate state is not a promise of successful capture. Existing authentication errors apply. See the [source/evidence report](codex-capability-investigation.md).
+
+```sh
+curl --fail-with-body --header @"$api_auth_file" "$api_base/provenance/adapters"
+```
+
+### POST /api/v1/repositories/{repository_id}/provenance/codex/inspect
+
+**Address:** `http://127.0.0.1:8765/api/v1/repositories/{repository_id}/provenance/codex/inspect`. Write authentication/Origin/CSRF required. The body contains a deliberately supplied example, not a captured/attested event:
+
+```json
+{
+  "event":{
+    "hook_event_name":"PostToolUse",
+    "session_id":"synthetic-session","turn_id":"synthetic-turn","tool_use_id":"synthetic-tool",
+    "cwd":"/absolute/canonical/registered/root",
+    "tool_name":"apply_patch","model":null,
+    "tool_input":{"command":"*** Begin Patch\n*** Update File: sample.py\n@@\n-old\n+new\n*** End Patch"},
+    "tool_response":{"example":true}
+  }
+}
+```
+
+Replace cwd with the registration's canonical root, including `/private/tmp` resolution on macOS. The service checks registered root identity and **exact cwd equality**; aliases/subdirectories are not silently rebound. No candidate source file is opened and no snapshot or model is collected.
+
+| Field | Contract |
+| --- | --- |
+| `event` | Required JSON object; top-level wrapper rejects other fields. |
+| `hook_event_name` | Required `PreToolUse` or `PostToolUse`. |
+| `session_id`, `turn_id`, `tool_use_id`, `tool_name` | Required UTF-8 strings, 1–128 characters, without ASCII control characters. |
+| `cwd` | Required UTF-8 string 1–4096 characters equal to the registered canonical root. |
+| `model` | Optional/null supplied UTF-8 metadata string, same 1–128/no-ASCII-control bound. Never inferred. |
+| `tool_input` | Optional JSON object, default `{}`. Only canonical apply_patch's string `command` is inspected. |
+| `tool_response` | Optional JSON value. Presence is reported; contents/success are not interpreted or returned. |
+| Other event fields | Ignored, including transcript paths, permission fields and caller-claimed hashes; not persisted or echoed. This is a narrow inspection subset, not full upstream schema validation. |
+
+Only exact tool_name `apply_patch` uses header scanning. A command must have the explicit Begin/End Patch envelope and fit 16 KiB UTF-8; otherwise it yields `no_candidate_paths` with an omission. Recognized Add/Update/Delete File and Move-to headers produce at most **20 distinct path/action hints**, with canonical relative `.py` path validation. Unsafe/unsupported hints are omitted. These are not parsed/applied diffs, actual operations, exclusion-policy checks, symlink checks or verified ranges. Shell/MCP/direct-write/alias tool payloads yield `unsupported_tool` without command execution or filename inference.
+
+Response **200** CodexHookInspection:
+
+```json
+{
+  "repository_id":"11111111-1111-4111-8111-111111111111",
+  "adapter_id":"codex_hooks","input_origin":"supplied_example",
+  "capture_verified":false,"source_attribution":"unknown","status":"recognized_format",
+  "hook_event_name":"PostToolUse","tool_name":"apply_patch","supplied_model_name":null,
+  "session_id_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "invocation_id_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "candidates":[{"path":"sample.py","operation_hint":"update"}],
+  "has_tool_response":true,"omissions":[],
+  "limitations":["Format recognition does not verify event origin, successful edits or authorship."]
+}
+```
+
+`status` is `recognized_format`, `unsupported_tool`, `no_candidate_paths` or `partial` (some hints omitted/truncated). Hint kinds are add/update/delete/move, not normalized edit evidence. A failed/null tool response does not become success: has_tool_response indicates only explicit field presence. A missing supplied model is null. Session identifiers use namespaced SHA-256; invocation identifiers hash session/turn/tool ID together, so supplied pre/post examples can correlate without echoing raw IDs. These hashes do not encrypt/attest identity or establish a continuous edit history.
+
+No raw command/output, transcript path or raw session/turn/tool-call ID is returned or persisted. No event, label, job or capture setting is created, and immutable review findings remain unchanged. Body limit is the usual **64 KiB**; oversized requests return 413 REQUEST_TOO_LARGE. Invalid known metadata/wrapper fields return 422, missing registration 404, wrong cwd 409 HOOK_WORKSPACE_MISMATCH, and root identity/unavailability retain existing 409 errors. Oversized/malformed command content within an otherwise valid event is an omission, not an executed operation.
+
+```sh
+curl --fail-with-body --request POST --header @"$api_auth_file" \
+  --header 'Content-Type: application/json' --data-binary @/tmp/codetrace-hook-example-request.json \
+  "$api_base/repositories/$repo_id/provenance/codex/inspect"
+```
+
+The example request file must contain the `{event: ...}` wrapper. CLI `provenance codex-inspect` accepts only the inner event object from an explicitly selected file or stdin and adds the wrapper. CLI/UI impose an additional **16 KiB whole-example bound**; CLI errors are HOOK_EXAMPLE_TOO_LARGE/INVALID_HOOK_EXAMPLE, with exit 1 and no raw echo. CLI examples are not discovered from agent logs/configuration. The inspector's ordinary JSON response is not a Codex hook decision/collector response; it must not be installed as an active hook command. See [7B.1 testing](stage-7b-1.md), [privacy](privacy.md) and the [decision](decisions/0011-codex-capability-inspection.md).

@@ -22,10 +22,16 @@ export async function run(): Promise<void> {
   assert.ok(commands.includes('codetrace.reviewModel'));
   assert.ok(commands.includes('codetrace.searchCode'));
   assert.ok(commands.includes('codetrace.showProvenance'));
+  assert.ok(commands.includes('codetrace.adapterStatus'));
   assert.ok(commands.includes('codetrace.labelChange'));
   assert.ok(commands.includes('codetrace.removeSourceLabel'));
   assert.ok(commands.includes('codetrace.openIndexedSource'));
   assert.ok(vscode.workspace.isTrusted);
+  const adapters = await vscode.commands.executeCommand<import('../src/apiTypes').AdapterCapabilities>('codetrace.adapterStatus');
+  assert.equal(adapters?.items[0].enabled, false);
+  assert.equal(adapters?.items[0].state, 'capture_not_validated');
+  assert.ok(vscode.window.activeTextEditor?.document.getText().includes('not validated or enabled'));
+
   const result = await vscode.commands.executeCommand<EditorInspection>('codetrace.refresh');
   assert.ok(result);
   const staged = result.staged.files.find(change => change.path === 'sample.py');

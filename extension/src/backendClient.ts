@@ -4,8 +4,8 @@ import { ClientError, readToken, serviceAddress } from './credentials';
 import { Health, Status, RepositoryPage, RepositoryDetail, RepositoryRecord, Snapshot, DiffSnapshot, Scope, ReviewJob, JobPage, ReviewCreate } from './apiTypes';
 import { FindingFeedback, JobFeedback, RetentionSettings, HistoryDeletion, HistoryFilters, RuntimeProbe, ProviderReadiness } from './apiTypes';
 import { SearchPage, IndexedSource, IndexedSourceRequest } from './apiTypes';
-import { ProvenanceReport, SourceLabel, LabelCreate, LabelPage } from './apiTypes';
-import { validateProvenance, validateSourceLabel, sameLabelTarget } from './provenance';
+import { AdapterCapabilities, ProvenanceReport, SourceLabel, LabelCreate, LabelPage } from './apiTypes';
+import { validateProvenance, validateSourceLabel, sameLabelTarget, validateAdapterCapabilities } from './provenance';
 import { validateJob, findingEvidence } from './reviews';
 
 const MAX_RESPONSE = 4 * 1024 * 1024;
@@ -219,6 +219,14 @@ export class BackendClient {
   private async verifyProvenance() {
     await this.verify(true);
     if (!this.historyCapabilities?.includes('provenance')) throw new ClientError('API_VERSION_UNSUPPORTED', 'Source labels require backend 0.10.0 or later.');
+  }
+
+  async adapters(): Promise<AdapterCapabilities> {
+    await this.verify(true);
+    if (!this.historyCapabilities?.includes('adapter_inspection')) throw new ClientError('API_VERSION_UNSUPPORTED', 'Adapter inspection requires backend 0.11.0 or later.');
+    const result = await this.request<AdapterCapabilities>('/provenance/adapters');
+    validateAdapterCapabilities(result);
+    return result;
   }
 
   async provenance(scope: Scope, paths: string[] = [], expected: string | null = null): Promise<ProvenanceReport> {

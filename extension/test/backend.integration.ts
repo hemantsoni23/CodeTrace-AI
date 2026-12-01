@@ -13,6 +13,9 @@ test('actual backend shares cookie/editor identities and fingerprints across rec
     client = new BackendClient(fixture.address, fixture.tokenFile);
     const repository = await client.connect(fixture.workspace);
     assert.equal(repository.id, fixture.repositoryId);
+    const adapters = await client.adapters();
+    assert.equal(adapters.items[0].state, 'capture_not_validated');
+    assert.equal(adapters.items[0].enabled, false);
     const result = await client.refresh();
     const headers = await fixture.browserHeaders();
     for (const scope of ['staged', 'unstaged'] as const) {

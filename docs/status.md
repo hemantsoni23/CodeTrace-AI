@@ -1,6 +1,30 @@
 # Current status
 
-**Stages 1–6 and checkpoint 7A are implemented locally.** 7A adds explicit snapshot-bound source labels and fixture provenance contracts. Next is **7B: agent capability investigation**, after owner testing/push; 7C comparison and Stage 8 evaluation remain planned. No real agent adapter/hook is enabled.
+**Stages 1–6, checkpoint 7A and substage 7B.1 are implemented locally.** 7B.1 adds a dated Codex capability assessment and a supplied-example inspector. Next is **7B.2: opt-in real capture validation**, after owner testing/push and a concrete configuration proposal; 7C comparison and Stage 8 evaluation remain planned. No real agent adapter/hook is supported or enabled.
+
+## Checkpoint 7B.1
+
+Backend **0.11.0/API 1/schema 7**, dashboard/extension **0.8.0**. Two new operations bring the API to **45 operations across 36 paths**. There is no migration or new dependency. The authenticated capability report records a dated investigation of official Codex documentation and local CLI **0.171.0-alpha.13.2** protocol schemas. This is a static assessment, not runtime detection or an observed agent session.
+
+The dashboard and CLI inspect explicitly supplied pre/post examples. Only bounded canonical `apply_patch` header hints are recognized; shell/editor/MCP writes are not inferred. Exact registered-root checks, independent supplied model metadata, hashed correlation identifiers and unknown/unverified output keep the distinction visible. The inspector reads no candidate source, executes no command, contacts no agent/model and persists no example/event/label/job/capture setting. The native **Inspect Provenance Adapter Support** command opens the same read-only assessment. Existing self-report labels and original review findings remain separate.
+
+Verified locally on **1 December 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend suite | **184 passed**. New inspector/API/real-CLI checks cover correlation without raw identity retention, bounded/unsafe/unsupported hints, absent model, invalid Unicode, no execution/source reads/persistence, workspace replacement, auth/CSRF and payload limits. |
+| Shared Git reader | **20 passed**. |
+| Dashboard unit/component | **41 passed**, including explicit synthetic inspection, cleared raw input, malformed/oversized refusal, escaped model metadata and cancellation of obsolete results. |
+| Chromium workflows | **10 passed** in CI mode against a disposable actual backend. New assessment flow covers synthetic/unsupported tools, unknown/unverified results, no new jobs/labels and unchanged source. Desktop and 390px screenshots inspected. |
+| Extension unit/navigation | **30 passed**, including rejection of forged enabled/supported/runtime-detected capability data. |
+| Actual backend/editor SDK | **1 integration test passed**, including the disabled assessment alongside existing identity, label, feedback, evidence and restart checks. |
+| Installed native package | **0.8.0 VSIX passed** in isolated VS Code 1.148.0. New adapter command/document checked; existing Chromium → restart → native shared finding/feedback, synthetic model reader, checked source/context and label checks retained. Source/index preserved; backend survives editor exit. No real agent or model turn was run. |
+| Setup/contracts/package/lint | Offline locked backend upgrade reused cached dependencies. Generated contract, production dashboard build, editor compile, Ruff check/format and diff checks passed. MIT/client-only VSIX contains **16 files**, without engine/tests/credentials. |
+| Documented demo | `create-demo --review`, registration, disabled assessment, file/stdin inspection parity and wrong-root refusal passed. Expected orders.py hint stayed unknown/unverified, with no events/labels/jobs and unchanged source/Git files. |
+| Documentation | **37 Markdown files/links/fences, 36 JSON examples, all 45 API operations and 26 Mermaid diagrams checked.** README/API/setup/architecture/privacy/database/stages, investigation report, decision and 7B.1 walkthrough updated. |
+| Scope | No hook/configuration installation, transcript discovery, app-server attachment, Git-note change, global Ollama change, real-capture validation, model-quality claim or hosted CI result. |
+
+Use the [7B.1 walkthrough](stage-7b-1.md) for a model-free demo and the [capability investigation](codex-capability-investigation.md) for evidence and gaps. Generated schema presence and supplied JSON do not prove event origin, successful edits or authorship. Stop here for owner testing/push; **7B.2** first needs a concrete isolated collector/configuration proposal and explicit opt-in. No project staging/commit/push occurred.
 
 ## Checkpoint 7A
 
@@ -256,13 +280,13 @@ Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lo
 
 ## Environment and limitations
 
-Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.6.0 with API version 1 and database schema 3. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.11.0 with API version 1 and database schema 7; dashboard/extension are 0.8.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.
 - History-based rename/detached-HEAD integration fixtures remain a gap. Rename metadata and invalid UTF-8 filename display have synthetic coverage; tests/demo do not create commits.
-- Review execution has one narrow warning rule, CLI/API and both-client controls; no model is present.
-- Retained jobs are capped at 1,000; opt-in terminal retention and confirmed per-run/bulk deletion are available in 4C. Registration removal also cascades reviews/feedback.
+- Review execution has one narrow warning rule and an optional separately installed local model, with CLI/API and both-client controls. The small documented model sample is not an accuracy benchmark.
+- Review/index jobs share a 1,000-job cap. Review-only opt-in terminal retention and confirmed per-run/bulk deletion are available; index clearing and provenance retention are separate. Registration removal cascades their metadata.
 - Registration config is fixed at creation; changing it currently requires explicit removal/re-registration. Active selection is shared state, while inspection routes always use an explicit repository ID.
 - Filesystem edits can race collection. Fingerprints identify collected input and can reject stale subsequent diff requests; they are not an atomic filesystem snapshot or proof of authorship.
 - In-flight reads may complete after metadata removal. Backup copies retain historical registration metadata until separately deleted.

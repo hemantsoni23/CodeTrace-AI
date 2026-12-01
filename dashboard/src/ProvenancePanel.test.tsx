@@ -10,6 +10,7 @@ const label: SourceLabel = { id: '22222222-2222-4222-8222-222222222222', reposit
 function setup() {
   const api = new ApiClient(), onError = vi.fn();
   vi.spyOn(api, 'provenance').mockResolvedValue(report);
+  vi.spyOn(api, 'adapters').mockResolvedValue({ items: [] });
   vi.spyOn(api, 'sourceLabels').mockResolvedValue({ repository_id: id, items: [label], total: 1, limit: 20, offset: 0 });
   vi.spyOn(api, 'labelSource').mockResolvedValue(label);
   vi.spyOn(api, 'deleteSourceLabel').mockResolvedValue({ id: label.id, deleted: true });

@@ -6,7 +6,7 @@ import { ClientError } from './credentials';
 import { editorLine, resolveWorkspacePath } from './navigation';
 import { pending, retryable, reviewText } from './reviews';
 import { ProvenanceReport } from './apiTypes';
-import { provenanceText } from './provenance';
+import { adapterCapabilitiesText, provenanceText } from './provenance';
 import { selectLocalModel } from './modelSelection';
 
 type Item = JobItem | FindingItem | vscode.TreeItem;
@@ -71,6 +71,7 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
       rateFinding: (id?: string, rating?: FindingFeedback['rating']) => this.rate(id, rating),
       deleteReview: () => this.remove(false), clearReviewHistory: () => this.remove(true),
       configureRetention: () => this.configureRetention(), searchCode: () => this.searchCode(),
+      adapterStatus: () => this.showAdapterSupport(),
       showProvenance: (scope?: Scope) => this.showProvenance(scope), labelChange: () => this.labelChange(), removeSourceLabel: () => this.removeSourceLabel(),
       openIndexedSource: (input: IndexedSourceRequest) => this.openIndexedSource(input),
     };
@@ -166,6 +167,15 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
         else await this.refresh();
       } catch (error) { if (epoch === this.epoch) this.fail(error); }
     })(), 1000);
+  }
+
+  private async showAdapterSupport() {
+    const epoch = this.epoch;
+    const { client } = await this.host.connection();
+    const value = await client.adapters();
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
+    await vscode.window.showTextDocument(this.host.snapshot('provenance/adapter-support.txt', adapterCapabilitiesText(value)), { preview: true });
+    return value;
   }
 
   private async collectProvenance(scope?: Scope) {

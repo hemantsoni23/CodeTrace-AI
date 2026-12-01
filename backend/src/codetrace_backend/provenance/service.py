@@ -7,6 +7,13 @@ from fastapi import APIRouter, Depends, Query
 from ..errors import ServiceError
 from ..reviews import encoded_response
 from ..schemas import SnapshotHash
+from .codex import (
+    AdapterCapabilities,
+    CodexHookInspection,
+    CodexHookInspectionCreate,
+    capabilities,
+    inspect_hook,
+)
 from .mapping import content_hash, resolve_ranges
 from .schemas import LabelCreate, LabelDeletion, LabelPage, PathName, ProvenanceReport, SourceLabel
 from .store import CAPACITY, ProvenanceStore
@@ -110,6 +117,30 @@ class ProvenanceService:
 
 def provenance_router(service, authenticate, authenticate_write):
     router = APIRouter(prefix="/api/v1", tags=["provenance"])
+
+    @router.get(
+        "/provenance/adapters",
+        response_model=AdapterCapabilities,
+        dependencies=[Depends(authenticate)],
+    )
+    async def adapter_capabilities():
+        return capabilities()
+
+    @router.post(
+        "/repositories/{repository_id}/provenance/codex/inspect",
+        response_model=CodexHookInspection,
+        dependencies=[Depends(authenticate_write)],
+    )
+    async def inspect_codex_hook(repository_id: UUID, payload: CodexHookInspectionCreate):
+        record = await asyncio.to_thread(service.store.database.get, str(repository_id))
+        await asyncio.to_thread(service.repositories.check_root, record)
+        if payload.event.cwd != record["root"]:
+            raise ServiceError(
+                "HOOK_WORKSPACE_MISMATCH",
+                "The example cwd must equal the registered canonical root.",
+                409,
+            )
+        return inspect_hook(str(repository_id), payload.event)
 
     @router.get(
         "/repositories/{repository_id}/provenance",

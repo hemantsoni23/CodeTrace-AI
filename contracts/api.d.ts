@@ -519,6 +519,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/provenance/adapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Adapter Capabilities */
+        get: operations["adapter_capabilities_api_v1_provenance_adapters_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/repositories/{repository_id}/provenance/codex/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect Codex Hook */
+        post: operations["inspect_codex_hook_api_v1_repositories__repository_id__provenance_codex_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/repositories/{repository_id}/provenance": {
         parameters: {
             query?: never;
@@ -595,6 +629,66 @@ export interface components {
         ActiveRepository: {
             repository: components["schemas"]["RepositoryRecord"] | null;
         };
+        /** AdapterCapabilities */
+        AdapterCapabilities: {
+            /** Items */
+            items: components["schemas"]["AdapterCapability"][];
+        };
+        /** AdapterCapability */
+        AdapterCapability: {
+            /**
+             * Id
+             * @default codex_hooks
+             * @constant
+             */
+            id: "codex_hooks";
+            /**
+             * Agent Name
+             * @default Codex
+             * @constant
+             */
+            agent_name: "Codex";
+            /**
+             * State
+             * @default capture_not_validated
+             * @constant
+             */
+            state: "capture_not_validated";
+            /**
+             * Supported
+             * @default false
+             * @constant
+             */
+            supported: false;
+            /**
+             * Enabled
+             * @default false
+             * @constant
+             */
+            enabled: false;
+            /**
+             * Reviewed At
+             * @default 2026-12-01
+             */
+            reviewed_at: string;
+            /**
+             * Reviewed Cli Version
+             * @default 0.171.0-alpha.13.2
+             */
+            reviewed_cli_version: string;
+            /**
+             * Runtime Detection
+             * @default not_performed
+             * @constant
+             */
+            runtime_detection: "not_performed";
+            /** Sources */
+            sources: string[];
+            /** Tool Paths */
+            tool_paths: components["schemas"]["ToolCoverage"][];
+            /** Limitations */
+            limitations: string[];
+        };
         /** CandidateReference */
         CandidateReference: {
             /** Name */
@@ -657,6 +751,94 @@ export interface components {
             untracked: string[];
             /** Files */
             files: components["schemas"]["ChangedFile"][];
+        };
+        /** CodexHookInput */
+        CodexHookInput: {
+            /**
+             * Hook Event Name
+             * @enum {string}
+             */
+            hook_event_name: "PreToolUse" | "PostToolUse";
+            /** Session Id */
+            session_id: string;
+            /** Turn Id */
+            turn_id: string;
+            /** Tool Use Id */
+            tool_use_id: string;
+            /** Cwd */
+            cwd: string;
+            /** Tool Name */
+            tool_name: string;
+            /** Model */
+            model?: string | null;
+            /** Tool Input */
+            tool_input?: {
+                [key: string]: unknown;
+            };
+            /** Tool Response */
+            tool_response?: unknown;
+        };
+        /** CodexHookInspection */
+        CodexHookInspection: {
+            /**
+             * Repository Id
+             * Format: uuid
+             */
+            repository_id: string;
+            /**
+             * Adapter Id
+             * @default codex_hooks
+             * @constant
+             */
+            adapter_id: "codex_hooks";
+            /**
+             * Input Origin
+             * @default supplied_example
+             * @constant
+             */
+            input_origin: "supplied_example";
+            /**
+             * Capture Verified
+             * @default false
+             * @constant
+             */
+            capture_verified: false;
+            /**
+             * Source Attribution
+             * @default unknown
+             * @constant
+             */
+            source_attribution: "unknown";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "recognized_format" | "unsupported_tool" | "no_candidate_paths" | "partial";
+            /**
+             * Hook Event Name
+             * @enum {string}
+             */
+            hook_event_name: "PreToolUse" | "PostToolUse";
+            /** Tool Name */
+            tool_name: string;
+            /** Supplied Model Name */
+            supplied_model_name: string | null;
+            /** Session Id Hash */
+            session_id_hash: string;
+            /** Invocation Id Hash */
+            invocation_id_hash: string;
+            /** Candidates */
+            candidates: components["schemas"]["HookCandidate"][];
+            /** Has Tool Response */
+            has_tool_response: boolean;
+            /** Omissions */
+            omissions: string[];
+            /** Limitations */
+            limitations: string[];
+        };
+        /** CodexHookInspectionCreate */
+        CodexHookInspectionCreate: {
+            event: components["schemas"]["CodexHookInput"];
         };
         /** ContextItem */
         ContextItem: {
@@ -965,6 +1147,16 @@ export interface components {
             deleted_jobs: number;
             /** Pending Jobs */
             pending_jobs: number;
+        };
+        /** HookCandidate */
+        HookCandidate: {
+            /** Path */
+            path: string;
+            /**
+             * Operation Hint
+             * @enum {string}
+             */
+            operation_hint: "add" | "update" | "delete" | "move";
         };
         /** Hunk */
         Hunk: {
@@ -2145,6 +2337,18 @@ export interface components {
              * @constant
              */
             status: "stopping";
+        };
+        /** ToolCoverage */
+        ToolCoverage: {
+            /** Path */
+            path: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "documented_hooks" | "not_validated" | "not_observed";
+            /** Limitation */
+            limitation: string;
         };
     };
     responses: never;
@@ -7154,6 +7358,268 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContextPreview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    adapter_capabilities_api_v1_provenance_adapters_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterCapabilities"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    inspect_codex_hook_api_v1_repositories__repository_id__provenance_codex_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                repository_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodexHookInspectionCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodexHookInspection"];
                 };
             };
             /** @description Bad Request */

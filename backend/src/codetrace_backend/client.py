@@ -45,6 +45,8 @@ class LocalClient:
                 error = payload.get("error", {})
                 code = error.get("code") if isinstance(error, dict) else None
                 allowed = {
+                    "HOOK_WORKSPACE_MISMATCH",
+                    "HOOK_EXAMPLE_TOO_LARGE",
                     "LABEL_TARGET_INVALID",
                     "LABEL_RANGE_INVALID",
                     "LABEL_NOT_FOUND",

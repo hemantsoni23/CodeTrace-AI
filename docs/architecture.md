@@ -75,7 +75,7 @@ Canonical workspace matching scans paginated registrations and requires the exac
 
 Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
 
-`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.7.0/API 1; backend 0.10.0 uses database schema 7. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.8.0/API 1; backend 0.11.0 uses database schema 7. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
 
 ## Current implementation: 4A review jobs
 
@@ -200,6 +200,22 @@ Schema 7 creates label/event tables and indexes without rebuilding review/histor
 
 `ProvenanceAdapter` defines support/validation/normalisation boundaries. Only an unsupported, explicitly synthetic FixtureAdapter exists. Its bounded mapper requires exact pre/post file hashes, then either reports file-level mapping or verifies an exact diff operation/range. Missing data, staged targets, renames, later edits/moves/undo and range disagreement are unmapped/ambiguous. Agent/model names remain independently optional. Internal fixture metadata can round-trip for tests, but there is no event-ingestion API and fixture evidence cannot yield recorded_ai or mixed_recorded attribution. Real adapter investigation/configuration belongs to 7B with explicit opt-in. See the [decision](decisions/0010-snapshot-source-labels.md) and [7A guide](stage-7a.md).
 
+## Current implementation: 7B.1 capability inspection
+
+Two new authenticated operations expose a static dated Codex assessment and a registered-root hook-example inspector. The assessment records its reviewed CLI/schema version and explicitly reports no runtime detection, verified support or enabled capture. The inspector validates a narrow metadata subset, requires exact canonical cwd binding, hashes session/invocation identifiers and scans at most 20 canonical Python patch-header hints from a 16 KiB command. It does not resolve candidate paths, read candidate source or infer operations from shell commands. Unknown extra fields are discarded and all responses retain unknown source attribution.
+
+```mermaid
+flowchart LR
+    Client["Dashboard or CLI supplied example"] --> Auth["Token or origin and CSRF"]
+    Auth --> Root["Registered root identity and cwd match"]
+    Root --> Inspect["Bounded metadata and header inspection"]
+    Inspect --> Response["Hints and hashes, never verified capture"]
+    Static["Dated built-in capability assessment"] --> Read["Dashboard / CLI / native read-only document"]
+    Response -. no write .-> Store[("Existing provenance storage stays unchanged")]
+```
+
+No raw input/event/job/setting is persisted, and there is no enable/disable or ingestion operation. Schema 7 and the fixture-only store guard remain. The dashboard invalidates obsolete inspection requests and clears raw examples after success; the native client verifies that the assessment cannot silently claim supported/enabled capture. Current sources and local versioned exports are documented in the [investigation](codex-capability-investigation.md). Real capture/configuration validation is 7B.2, subject to explicit opt-in; see the [decision](decisions/0011-codex-capability-inspection.md) and [walkthrough](stage-7b-1.md).
+
 ## Target shared platform
 
 ```mermaid
@@ -233,7 +249,7 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 1. **2A–2B complete:** the backend, CLI, API/authentication, migrations, and repository registry exist. The backend reuses the engine package.
 2. **3A complete:** `dashboard/` provides the same-origin authentication/repository/change workflow.
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
-4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B complete:** search, checked source and optional AST/related review context. **7A complete:** explicit source labels, evidence views and fixture contracts. **7B next:** real-agent capability investigation.
+4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B complete:** search, checked source and optional AST/related review context. **7A complete:** explicit source labels, evidence views and fixture contracts. **7B.1 complete:** dated Codex capability assessment and noncapturing example inspector. **7B.2 next:** explicit opt-in and real capture validation.
 
 Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented; history comparison/real adapters/evaluation functionality remains planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
 

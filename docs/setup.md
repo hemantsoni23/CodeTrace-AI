@@ -18,7 +18,7 @@ The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkt
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.10.0 uses schema 7. An existing schema-1–6 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.11.0 uses schema 7. An existing schema-1–6 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -61,7 +61,7 @@ Use **CodeTrace: Reconnect to Backend** after a service restart or settings chan
 
 The editor follows its selected workspace's repository ID and does not modify the dashboard's shared active selection. Both clients see the same fingerprint for unchanged scope inputs. Stale diffs require refresh; failures show actionable connection/permission/version/registration guidance in the view and CodeTrace output channel. The client has a 30-second request deadline and a 4 MiB response limit; redirects and environment proxy handling are not used.
 
-Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.7.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
+Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.8.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
 
 ## Deterministic review CLI
 
@@ -100,3 +100,12 @@ Backend 0.10.0/API 1/schema 7 and dashboard/extension 0.7.0 add explicit human/A
 VS Code commands are **Show Source Labels**, **Label Saved Change** and **Remove Source Label**. The source view can target current saved scopes or a selected review snapshot. Stale review snapshots are refused; historical label removal remains available. CLI `provenance show/label/list/delete` shares the same API and private token discovery. No model is needed.
 
 Schema 7 adds only provenance metadata tables and preserves existing history/index state. Label and fixture-event storage is separate from review retention/index clear, capped at 500 of each per repository. Registration removal cascades them; source/Git and independent backups stay intact. No agent capture/hook/configuration is enabled. Follow the [7A walkthrough](stage-7a.md) for a model-free demo and limits.
+
+
+## Codex capability inspection
+
+Backend 0.11.0/API 1/schema 7 and dashboard/extension 0.8.0 add a dated adapter assessment and metadata-only inspection of explicitly supplied hook examples. Upgrade from 0.10.0 has no database migration. Neither Codex nor Ollama is required for these product features.
+
+In **Provenance → Provenance adapter support**, inspect the inactive assessment and optionally load a synthetic JSON example. The inspector does not capture activity or enable hooks; raw commands/output/IDs are discarded and source attribution stays unknown. **CodeTrace: Inspect Provenance Adapter Support** opens the same assessment as a read-only native document. CLI equivalents are `provenance adapters` and `provenance codex-inspect REPOSITORY_ID --event-file FILE`, with `-` for stdin. Example inputs are bounded to 16 KiB in the UI/CLI.
+
+The [7B.1 walkthrough](stage-7b-1.md) covers the model-free demo and [capability report](codex-capability-investigation.md) records evidence, uncertainty and the 7B.2 validation gate. No agent configuration, hook, transcript or Git-note setup is installed. The example inspector is not an executable capture hook.

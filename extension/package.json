@@ -2,7 +2,7 @@
   "name": "codetrace-local-review",
   "displayName": "CodeTrace",
   "description": "Review saved Python changes through one local backend with persisted findings and validated evidence.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "codetrace-local",
   "license": "MIT",
   "engines": {
@@ -153,6 +153,10 @@
       {
         "command": "codetrace.removeSourceLabel",
         "title": "CodeTrace: Remove Source Label"
+      },
+      {
+        "command": "codetrace.adapterStatus",
+        "title": "CodeTrace: Inspect Provenance Adapter Support"
       }
     ],
     "viewsContainers": {

@@ -113,6 +113,8 @@ export class ApiClient {
     return this.request<Diff>(`/repositories/${encodeURIComponent(id)}/diff?${query}`, { signal });
   }
 
+  adapters(signal?: AbortSignal) { return this.request<AdapterCapabilities>('/provenance/adapters', { signal }); }
+  inspectCodexHook(id: string, event: CodexHookInput, signal?: AbortSignal) { return this.request<CodexHookInspection>(`/repositories/${encodeURIComponent(id)}/provenance/codex/inspect`, { method: 'POST', body: JSON.stringify({ event }), signal }); }
   provenance(id: string, scope: Scope, paths: string[] = [], hash: string | null = null, signal?: AbortSignal) {
     const query = new URLSearchParams({ scope });
     for (const path of paths) query.append('path', path);
@@ -195,3 +197,7 @@ export type ProvenanceFile = Schemas['ProvenanceFile'];
 export type LabelCreate = Schemas['LabelCreate'];
 export type SourceLabel = Schemas['SourceLabel'];
 export type LabelPage = Schemas['LabelPage'];
+
+export type AdapterCapabilities = Schemas['AdapterCapabilities'];
+export type CodexHookInput = Schemas['CodexHookInput'];
+export type CodexHookInspection = Schemas['CodexHookInspection'];

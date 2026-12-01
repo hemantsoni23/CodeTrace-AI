@@ -1,4 +1,4 @@
-import { LabelCreate, ProvenanceReport, Scope, SourceLabel } from './apiTypes';
+import { AdapterCapabilities, LabelCreate, ProvenanceReport, Scope, SourceLabel } from './apiTypes';
 import { ClientError } from './credentials';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,4 +50,22 @@ export function provenanceText(report: ProvenanceReport): string {
 export function sameLabelTarget(value: SourceLabel, input: Omit<LabelCreate, 'repository_id'>) {
   return value.scope === (input.scope ?? 'unstaged') && value.path === input.path && value.snapshot_hash === input.snapshot_hash && value.label === input.label
     && JSON.stringify(value.range) === JSON.stringify(input.range ?? null) && JSON.stringify([...(value.paths ?? [])].sort()) === JSON.stringify([...(input.paths ?? [])].sort());
+}
+
+
+export function validateAdapterCapabilities(value: unknown): asserts value is AdapterCapabilities {
+  if (!object(value) || !Array.isArray(value.items) || value.items.length !== 1) invalid();
+  for (const item of value.items) {
+    if (!object(item) || item.id !== 'codex_hooks' || item.agent_name !== 'Codex' || item.enabled !== false || item.supported !== false || item.state !== 'capture_not_validated' || item.runtime_detection !== 'not_performed'
+        || typeof item.reviewed_cli_version !== 'string' || item.reviewed_cli_version.length > 128 || typeof item.reviewed_at !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(item.reviewed_at)
+        || !strings(item.sources) || item.sources.length > 10 || !strings(item.limitations) || !Array.isArray(item.tool_paths) || item.tool_paths.length > 10) invalid();
+    for (const path of item.tool_paths) if (!object(path) || typeof path.path !== 'string' || !['documented_hooks','not_validated','not_observed'].includes(path.status) || typeof path.limitation !== 'string') invalid();
+  }
+}
+
+export function adapterCapabilitiesText(value: AdapterCapabilities): string {
+  return ['CodeTrace provenance adapter assessment', 'Capture is not validated or enabled. Source attribution remains unknown.',
+    ...value.items.flatMap(item => [`${item.agent_name}: ${item.state}`, `Supported: ${item.supported}; enabled: ${item.enabled}`, `Reviewed: ${item.reviewed_at}; CLI schema evidence: ${item.reviewed_cli_version}`, 'The backend did not detect your installed runtime.',
+      ...item.tool_paths.map(path => `${path.path}: ${path.status} — ${path.limitation}`), ...item.limitations, ...item.sources, '']),
+    'Use the dashboard or CLI to inspect a supplied hook example without persisting raw input or enabling hooks.'].join('\n');
 }

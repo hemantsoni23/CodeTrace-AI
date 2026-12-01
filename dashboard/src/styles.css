@@ -236,3 +236,6 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .repository-page select { display: block; width: 100%; max-width: 100%; padding: .75rem; border: 1px solid var(--border); border-radius: 6px; background: white; color: inherit; font: inherit; }
 .repository-page .finding { border-left-color: var(--border); }
 .source-label-evidence .badge { display: inline-block; padding: .15rem .45rem; font-weight: 600; }
+.adapter-panel { overflow-wrap: anywhere; }
+.adapter-panel details { margin-block: 1rem; }
+.adapter-panel textarea { font-family: ui-monospace, monospace; font-size: .8125rem; }

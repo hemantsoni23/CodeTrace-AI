@@ -101,3 +101,8 @@ Backend 0.10.0 adds `provenance_labels` and `provenance_events`, each with a rep
 Schema-6 upgrade creates a private consistent backup and runs additive table/index creation. Review tables/results/feedback, request keys, context options, retention and index metadata are preserved; no review table is rebuilt. The migration test exercises those records through the API before and after upgrade.
 
 Labels/events do not reference review jobs or index generations. Review retention/history deletion and index clear leave them intact. There is no automatic provenance retention; both stores are capped at 500 entries per repository. Labels can be deleted individually, and removing a registration cascades labels/events. Backups can retain older records. Source, diff, prompts, transcripts, raw session IDs and free-text notes are not accepted as label/event payloads. Returning to an identical fingerprint can expose historical labels again; content binding is not edit lineage. See the [7A guide](stage-7a.md).
+
+
+## Backend 0.11.0 inspection-only changes
+
+Checkpoint 7B.1 retains schema 7 and adds no table/migration or capture setting. Adapter assessments are built-in dated metadata. Supplied hook examples are processed in memory and never inserted into provenance_events, labels or jobs. The existing fixture-only insertion guard remains; no public ingestion API is added. Upgrading an existing schema-7 data directory preserves the same database and stored IDs/results. See the [7B.1 guide](stage-7b-1.md).

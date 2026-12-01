@@ -101,3 +101,12 @@ The provenance report transiently recollects a registered saved snapshot using e
 The neutral event schema contains bounded adapter/version, optional independently reported agent/model, timezone-aware timestamp, repository-relative path, operation, hashed session and pre/post fingerprints/ranges. The fixture mapper uses transient bounded pre/post text, stores only metadata and marks missing/stale/unsupported/ambiguous mapping explicitly. Fixtures never establish recorded AI attribution. There is no public ingestion route, active real adapter, agent hook, transcript scanning or Git-note writing in 7A.
 
 Labels and fixture events are capped at 500 each per repository. Explicit label removal and registration cascade remove active metadata; review retention and index clearing do not. Independent backups and open views can retain older metadata, with no forensic-erasure guarantee. See the [API](api.md) and [database guide](database.md).
+
+
+## Stage 7B.1 adapter assessment and examples
+
+The capability endpoint returns a dated built-in assessment, not detected installed-agent/runtime state. The service never launches Codex or reads agent configuration/transcripts for this request. The supplied-example inspector requires an authenticated registered canonical root and browser write proof. It accepts a narrow hook-input subset, scans bounded patch headers as unverified hints and does not open candidate files, execute tool commands or contact a model/agent.
+
+Only supplied model metadata, hint paths/actions, presence of a tool response and SHA-256 session/invocation identifiers are returned. A hash is a correlation identifier, not encryption or authorship proof. Missing model names stay unknown. Raw commands/output, transcript paths and raw session/turn/tool identifiers are not returned or persisted. Unknown extra event fields are ignored rather than interpreted; this is not full upstream schema or tool-success validation. Error responses do not echo raw input.
+
+The dashboard keeps examples only in memory and clears input after successful inspection; input/repository changes and request cancellation discard obsolete responses. Browser/editor internals can retain text independently. No event, label, job or capture setting is created. Existing fixture-only event-storage guards and unknown attribution remain. Live capture needs a separate explicit configuration review and verification; 7B.1 installs nothing to disable or uninstall.

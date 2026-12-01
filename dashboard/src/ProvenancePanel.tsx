@@ -1,3 +1,4 @@
+import { AdapterPanel } from './AdapterPanel';
 import { useEffect, useRef, useState } from 'react';
 import { ApiClient, errorText, type LabelPage, type ProvenanceFile, type ProvenanceReport, type Repository, type ReviewJob, type Scope, type SourceLabel } from './api';
 
@@ -80,6 +81,7 @@ export function ProvenancePanel({ api, repository, onError }: { api: ApiClient; 
       {report?.files.map(file => <article className="finding" key={file.path}><h3>{file.path}</h3><SourceLabelEvidence file={file} /></article>)}
       <details><summary>Matching limits</summary><ul>{report?.limitations.map(note => <li key={note}>{note}</li>)}</ul><p>Returning to an identical fingerprint can show its historical labels again. This does not establish an edit history. No authorship percentages are computed.</p></details>
     </section>
+    <AdapterPanel api={api} repository={repository} onError={onError} />
     <section className="panel"><h2>Saved labels</h2><p>Historical metadata across snapshots. Review retention and index clearing do not delete labels. Backups remain independent.</p>
       {history?.items.map(label => <article className="finding" key={label.id}><p>{label.path} · {label.scope} · {label.label} · {label.range ? `${label.range.start}–${label.range.end}` : 'file change'}</p><p className="footnote">{label.id} · {label.snapshot_hash}</p><button disabled={busy} onClick={() => setRemove(label)}>Remove label · {label.id.slice(0, 8)}</button></article>)}
       {history && <p>{history.total} saved label(s).</p>}<div className="actions"><button disabled={busy || offset === 0} onClick={() => setOffset(value => Math.max(0, value - 20))}>Previous source labels</button><button disabled={busy || !history || offset + history.items.length >= history.total} onClick={() => setOffset(value => value + 20)}>Next source labels</button></div>
