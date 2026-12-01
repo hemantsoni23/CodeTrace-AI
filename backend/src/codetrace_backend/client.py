@@ -45,6 +45,10 @@ class LocalClient:
                 error = payload.get("error", {})
                 code = error.get("code") if isinstance(error, dict) else None
                 allowed = {
+                    "LABEL_TARGET_INVALID",
+                    "LABEL_RANGE_INVALID",
+                    "LABEL_NOT_FOUND",
+                    "PROVENANCE_LIMIT",
                     "INDEX_CHANGED",
                     "INDEX_JOB_NOT_FOUND",
                     "INDEX_FILE_NOT_FOUND",

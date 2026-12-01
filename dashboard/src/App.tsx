@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiClient, ApiError, errorText, type Repository, type Status, type ReviewCreate } from './api';
 import { ChangesView } from './ChangesView';
 import { Registration } from './Registration';
+import { ProvenancePanel } from './ProvenancePanel';
 import { IndexPanel } from './IndexPanel';
 import { ReviewWorkspace } from './ReviewWorkspace';
 import { reviewIdFromHash } from './reviews';
@@ -75,7 +76,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
-  const [tab, setTab] = useState<'changes' | 'reviews' | 'index'>('changes');
+  const [tab, setTab] = useState<'changes' | 'reviews' | 'index' | 'provenance'>('changes');
   const [reviewDraft, setReviewDraft] = useState<ReviewCreate | null>(null);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const removal = useRef<HTMLDialogElement>(null);
@@ -155,9 +156,9 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
       }} /> : active ? <>
         <nav className="workspace-tabs" aria-label="Repository pages"><button aria-current={tab === 'changes' ? 'page' : undefined} onClick={() => setTab('changes')}>Changes</button>
           <button aria-current={tab === 'reviews' ? 'page' : undefined} onClick={() => setTab('reviews')}>Reviews</button>
-          <button aria-current={tab === 'index' ? 'page' : undefined} onClick={() => setTab('index')}>Index</button></nav>
+          <button aria-current={tab === 'index' ? 'page' : undefined} onClick={() => setTab('index')}>Index</button><button aria-current={tab === 'provenance' ? 'page' : undefined} onClick={() => setTab('provenance')}>Provenance</button></nav>
         {tab === 'changes' ? <ChangesView key={active.id} api={api} repository={active} onError={onError} onRemove={() => removal.current?.showModal()}
-          onReview={payload => { setReviewDraft(payload); setTab('reviews'); }} /> : tab === 'index' ?
+          onReview={payload => { setReviewDraft(payload); setTab('reviews'); }} /> : tab === 'provenance' ? <ProvenancePanel key={active.id} api={api} repository={active} onError={onError} /> : tab === 'index' ?
           <IndexPanel key={active.id} api={api} repository={active} onError={onError} /> : <ReviewWorkspace key={active.id} api={api} repository={active} draft={reviewDraft} jobId={reviewId} onDeleted={() => { setReviewId(null); window.history.replaceState(null, '', window.location.pathname); }} onOpenJob={openReview} onError={onError} />}
       </> :
         !busy && <section className="empty-workspace"><p className="eyebrow">Ready when you are</p><h1>A clear view of your changes.</h1>

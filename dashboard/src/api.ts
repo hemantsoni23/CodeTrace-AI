@@ -113,6 +113,16 @@ export class ApiClient {
     return this.request<Diff>(`/repositories/${encodeURIComponent(id)}/diff?${query}`, { signal });
   }
 
+  provenance(id: string, scope: Scope, paths: string[] = [], hash: string | null = null, signal?: AbortSignal) {
+    const query = new URLSearchParams({ scope });
+    for (const path of paths) query.append('path', path);
+    if (hash) query.set('snapshot_hash', hash);
+    return this.request<ProvenanceReport>(`/repositories/${encodeURIComponent(id)}/provenance?${query}`, { signal });
+  }
+  sourceLabels(id: string, offset = 0, signal?: AbortSignal) { return this.request<LabelPage>(`/repositories/${encodeURIComponent(id)}/provenance/labels?limit=20&offset=${offset}`, { signal }); }
+  labelSource(payload: LabelCreate, signal?: AbortSignal) { return this.request<SourceLabel>('/provenance/labels', { method: 'POST', body: JSON.stringify(payload), signal }); }
+  deleteSourceLabel(id: string, signal?: AbortSignal) { return this.request<Schemas['LabelDeletion']>(`/provenance/labels/${encodeURIComponent(id)}`, { method: 'DELETE', signal }); }
+
   search(id: string, query: string, kind: SearchPage['kind'] = 'all', offset = 0, signal?: AbortSignal) { return this.request<SearchPage>(`/repositories/${encodeURIComponent(id)}/search?${new URLSearchParams({ q: query, kind, limit: '20', offset: String(offset) })}`, { signal }); }
   indexedSource(id: string, generation: string, path: string, hash: string, start = 1, end = 80, signal?: AbortSignal) { return this.request<IndexedSource>(`/repositories/${encodeURIComponent(id)}/source?${new URLSearchParams({ generation_id: generation, path, content_hash: hash, line_start: String(start), line_end: String(end) })}`, { signal }); }
   previewContext(id: string, payload: Schemas['ContextPreviewCreate'], signal?: AbortSignal) { return this.request<ContextPreview>(`/repositories/${encodeURIComponent(id)}/context/preview`, { method: 'POST', body: JSON.stringify(payload), signal }); }
@@ -179,3 +189,9 @@ export type IndexedSource = Schemas['IndexedSource'];
 export type ContextOptions = Schemas['ContextOptions'];
 export type ContextPreview = Schemas['ContextPreview'];
 export type ContextSelection = Schemas['ContextSelection'];
+
+export type ProvenanceReport = Schemas['ProvenanceReport'];
+export type ProvenanceFile = Schemas['ProvenanceFile'];
+export type LabelCreate = Schemas['LabelCreate'];
+export type SourceLabel = Schemas['SourceLabel'];
+export type LabelPage = Schemas['LabelPage'];

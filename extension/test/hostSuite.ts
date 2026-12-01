@@ -21,6 +21,9 @@ export async function run(): Promise<void> {
   assert.ok(commands.includes('codetrace.review'));
   assert.ok(commands.includes('codetrace.reviewModel'));
   assert.ok(commands.includes('codetrace.searchCode'));
+  assert.ok(commands.includes('codetrace.showProvenance'));
+  assert.ok(commands.includes('codetrace.labelChange'));
+  assert.ok(commands.includes('codetrace.removeSourceLabel'));
   assert.ok(commands.includes('codetrace.openIndexedSource'));
   assert.ok(vscode.workspace.isTrusted);
   const result = await vscode.commands.executeCommand<EditorInspection>('codetrace.refresh');
@@ -161,7 +164,16 @@ export async function run(): Promise<void> {
     assert.ok(vscode.window.activeTextEditor?.document.getText().includes('helpers.py'));
     assert.equal(await readFile(path.join(root, 'helpers.py'), 'utf8'), helper);
     assert.equal(execFileSync('git', ['show', ':helpers.py'], { cwd: root, encoding: 'utf8', env: gitEnv }), helper);
-    console.log('Indexed search, checked source/stale refusal and related-context review verified in native host');
+    const provenance = await vscode.commands.executeCommand<import('../src/apiTypes').ProvenanceReport>('codetrace.showProvenance', 'unstaged');
+    assert.ok(provenance);
+    const labelled = await jsonRequest(address, '/api/v1/provenance/labels', 'POST', headers, { repository_id: result.repository.id, scope: 'unstaged', snapshot_hash: provenance.snapshot_hash, path: 'sample.py', label: 'user_labelled_ai' });
+    assert.equal(labelled.status, 201);
+    const refreshedLabels = await vscode.commands.executeCommand<import('../src/apiTypes').ProvenanceReport>('codetrace.showProvenance', 'unstaged');
+    assert.equal(refreshedLabels?.files.find(file => file.path === 'sample.py')?.source_attribution, 'user_labelled_ai');
+    assert.ok(vscode.window.activeTextEditor?.document.getText().includes(labelled.body.id));
+    assert.ok(vscode.window.activeTextEditor?.document.getText().includes('self-reports'));
+    assert.equal((await jsonRequest(address, `/api/v1/provenance/labels/${labelled.body.id}`, 'DELETE', headers)).status, 200);
+    console.log('Indexed search, checked source/stale refusal, related context and snapshot labels verified in native host');
   } finally { await runtime.close(); }
   await writeFile(path.join(root, 'sample.py'), 'value = 2\n');
   const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));

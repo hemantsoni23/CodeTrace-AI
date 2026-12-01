@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **6B**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 39 API operations, including history, feedback, retention, local-model readiness and saved-file indexing, search, checked source and context preview. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **7A**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 43 API operations, including history, feedback, retention, local-model readiness and saved-file indexing, search, checked source and context preview. Dashboard, VS Code, and CLI use these same persisted review jobs; 4B adds client workflows without changing API routes. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **6B**, 
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.9.0` |
+| Service version | `0.10.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -1068,3 +1068,147 @@ AST references describe enclosing ranges; truncated ranges may include unsupplie
 Local-model jobs use `local_model.max_context_bytes` for this same selector. Job summaries/details expose normalized `context`. Results add nullable `context_selection` and `context_stale_at_completion`. The latter is false when all selected related hashes/policies match at the completion check, true when a selected file changes/becomes disallowed, null when no related check occurs or freshness cannot be attested. `stale_at_completion` remains the independent selected-diff check. Neither is continuously live. Model `context_scope` is `changed_lines`, `diff_ast` or `related` according to effective mode. Context/no-checks metadata does not assert model comprehension.
 
 Related excerpts are kept separate from changed-file evidence. The output validator continues to require every finding to use supplied changed after-side lines overlapping an added line; related-only paths are rejected. Source text/comments remain untrusted and a model can still generate incorrect advice. Results retain references/reasons/options/omissions and safe errors, not raw context/prompts/source. Validated finding text can quote source and is retained under existing history controls. See [privacy](privacy.md), [database operations](database.md) and the [6B walkthrough](stage-6b.md).
+
+## Snapshot source labels and provenance contract (7A)
+
+Backend **0.10.0/API 1/schema 7** adds four operations (**43 total**). Schema 7 creates separate label/event tables and indexes, preserving existing jobs/findings/feedback/keys/context/retention/index generations with a private pre-upgrade backup. The API never infers an author, agent or model. User labels are self-reports; missing/partial/conflicting evidence stays disclosed. There is no authorship percentage, real adapter or public event-ingestion endpoint in 7A.
+
+| Method | Address | Success | Purpose |
+| --- | --- | --- | --- |
+| GET | `/api/v1/repositories/{repository_id}/provenance` | 200 | Recollect saved input and resolve exact-snapshot source labels. |
+| POST | `/api/v1/provenance/labels` | 201 | Explicitly label a collected file change/range as human or AI-assisted. |
+| GET | `/api/v1/repositories/{repository_id}/provenance/labels` | 200 | Page historical label metadata without reading source. |
+| DELETE | `/api/v1/provenance/labels/{label_id}` | 200 | Remove one label; source, Git and original reviews stay intact. |
+
+### GET /api/v1/repositories/{repository_id}/provenance
+
+**Address:** `http://127.0.0.1:8765/api/v1/repositories/{repository_id}/provenance`. Authenticated read; no body.
+
+| Query | Contract |
+| --- | --- |
+| `scope` | `unstaged` default, `staged`, or `untracked`. |
+| `path` | Repeat 1–20 relative paths only for untracked scope; required for that scope. Each string is 1–4096 characters. Normal shared-reader selection/exclusion rules apply. |
+| `snapshot_hash` | Optional lowercase SHA-256 scope fingerprint. Recollection must match or return 409 SNAPSHOT_CHANGED. |
+
+This uses the same registered/root-checked bounded saved-snapshot reader as reviews. It returns metadata only, never source/diffs. Labels match repository/scope/fingerprint/path/content hash. An unrelated change in the selected scope can invalidate the fingerprint too. Missing roots/changed identity/Git errors/BUSY use existing codes. Invalid scope/hash/queries return 422; invalid path selection returns 400. The encoded response cap is 4 MiB (413 RESPONSE_TOO_LARGE).
+
+```sh
+curl --fail-with-body --get --header @"$api_auth_file" \
+  --data-urlencode 'scope=unstaged' --data-urlencode "snapshot_hash=$snapshot_hash" \
+  "$api_base/repositories/$repo_id/provenance"
+```
+
+Response **200**, illustrative collected change:
+
+```json
+{
+  "repository_id":"11111111-1111-4111-8111-111111111111",
+  "scope":"unstaged","paths":[],
+  "snapshot_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "captured_at":"2026-12-01T00:00:00Z",
+  "freshness":"matched_at_capture",
+  "adapter_state":"unavailable",
+  "files":[{
+    "path":"quantities.py",
+    "content_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "source_attribution":"unknown","status":"unknown","labelable":true,
+    "ranges":[{"start":4,"end":5,"source_attribution":"unknown","status":"unknown","label_ids":[]}],
+    "labels":[],"events":[],"limitations":[]
+  }],
+  "limitations":["Labels are explicit self-reports; no real adapter is enabled."]
+}
+```
+
+`files` covers collected changes, including unsupported/skipped/deletion-only entries with visible limits and `labelable:false`. `content_hash` is null for skipped source. At most 200 resolved changed-after-side segments/file are supplied; exceeding this limit leaves the file unknown/unlabelable with a notice. Files with no added after-side lines cannot be labelled in 7A.
+
+`source_attribution` is `unknown`, `user_labelled_human` or `user_labelled_ai`. A complete consistent kind across all added lines can produce that file-change label. `status` is `unknown`, `user_labelled`, `partial` (coverage gaps), `conflicting` (opposite kinds overlap), or `mixed_labels` (different kinds on separate ranges). Partial/conflicting/mixed file summaries remain unknown; individual nonconflicting segments can still show their explicit label. This is coverage of selected changed lines, not verified authorship. Each segment includes matching label IDs; `labels` includes full matching SourceLabel metadata. `events` contains only fixture evidence in this checkpoint and cannot change attribution to recorded_ai/mixed_recorded.
+
+`matched_at_capture` is a historical read observation, not continuous freshness. Changed inputs are not remapped heuristically. Restoring an identical fingerprint can reveal its historical labels again; this does not establish edit lineage. For an old review, pass its stored scope/hash and **all** selected untracked paths. A stale refusal preserves original findings and historical labels; use the label-history operation below for metadata without reconstructing source.
+
+### POST /api/v1/provenance/labels
+
+**Address:** `http://127.0.0.1:8765/api/v1/provenance/labels`. Write authentication/Origin/CSRF required. Body:
+
+```json
+{
+  "repository_id":"11111111-1111-4111-8111-111111111111",
+  "scope":"unstaged","paths":[],
+  "snapshot_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "path":"quantities.py",
+  "label":"user_labelled_ai",
+  "range":{"start":4,"end":5}
+}
+```
+
+| Field | Contract |
+| --- | --- |
+| `repository_id` | Required registered UUID. |
+| `scope`, `paths` | Same saved-snapshot rules; default unstaged and `[]`, with 1–20 distinct paths for untracked only. Paths sorted for normalized identity. |
+| `snapshot_hash` | Required exact lowercase SHA-256 scope fingerprint captured by changes/provenance/review. |
+| `path` | Required canonical relative `.py` path, 1–4096 characters; no absolute/traversal/Git-metadata/NUL path. Must be a collected allowed change with added after-side lines. |
+| `label` | Required `user_labelled_human` or `user_labelled_ai`. Recorded attribution cannot be submitted as a user label. |
+| `range` | Optional/null for all added after-side lines of this file change. Otherwise `{start,end}` strict integers 1–1000000, end ≥ start, at most 1000 contiguous lines, **every line changed on the collected after-side**. |
+
+Extra fields, booleans in ranges and malformed kinds/hashes/IDs return 422. Free-text notes, raw source, model or agent identifiers are not accepted as label fields. Range/target selection failures return 400 LABEL_RANGE_INVALID/LABEL_TARGET_INVALID. Stale fingerprint is 409 SNAPSHOT_CHANGED. Missing registration is 404. Root/collection limits retain existing behavior.
+
+Response **201** SourceLabel:
+
+```json
+{
+  "id":"22222222-2222-4222-8222-222222222222",
+  "repository_id":"11111111-1111-4111-8111-111111111111",
+  "scope":"unstaged","paths":[],
+  "snapshot_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "path":"quantities.py","label":"user_labelled_ai","range":{"start":4,"end":5},
+  "content_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "created_at":"2026-12-01T00:00:00Z","source":"user_action"
+}
+```
+
+The server validates the snapshot before storing metadata. Repeating the same normalized target/range/kind returns the original ID/timestamp with 201; no extra row is created. This does not use Idempotency-Key. A replay after saved input changes is refused as stale; inspect history after an ambiguous response. Different ranges/kinds remain separate records; contradictory labels do not silently overwrite. The bound is **500 labels/repository**; new distinct targets beyond it return 409 PROVENANCE_LIMIT. Deduplicated targets remain readable. Remove older labels explicitly to make space.
+
+### GET /api/v1/repositories/{repository_id}/provenance/labels
+
+**Address:** `http://127.0.0.1:8765/api/v1/repositories/{repository_id}/provenance/labels`. Authenticated read; no body. `limit`: integer 1–100, default 50; `offset`: integer 0–100000, default 0; optional `snapshot_hash`: exact lowercase SHA-256 filter. Missing repository is 404; invalid filters are 422; encoded responses over 4 MiB return 413 with smaller-page guidance.
+
+Returns **200** LabelPage with `repository_id`, SourceLabel `items`, `total`, `limit`, `offset`. Ordering is newest insertion first, not a continuous event-history claim. Total/page share one transaction; changes between requests can shift offset pages. No source read is made, so historical labels remain inspectable when files are stale/missing. Values include selected paths, hashes, ranges, kinds and timestamps, never source or a free-text note.
+
+```sh
+curl --fail-with-body --header @"$api_auth_file" \
+  "$api_base/repositories/$repo_id/provenance/labels?limit=20&offset=0"
+```
+
+### DELETE /api/v1/provenance/labels/{label_id}
+
+**Address:** `http://127.0.0.1:8765/api/v1/provenance/labels/{label_id}`. Write authentication/Origin/CSRF required; no body. Returns **200** `{"id":"<label UUID>","deleted":true}`. Missing/deleted ID is 404 LABEL_NOT_FOUND; malformed UUID is 422. Deleting a conflicting label can reveal remaining labels or return coverage to unknown. There is no automatic POST/DELETE retry.
+
+```sh
+curl --fail-with-body --request DELETE --header @"$api_auth_file" \
+  "$api_base/provenance/labels/$label_id"
+```
+
+Only that active metadata row is removed. Source/Git, original jobs/findings and independent backups/open documents remain. Review history retention/deletion and index clearing do not delete provenance. Registration removal cascades labels and fixture events. No bulk/automatic provenance retention is introduced.
+
+### Neutral event contract and reserved attribution
+
+The authenticated OpenAPI includes RecordedEvent/ProvenanceEvidence models through report metadata. **There is no public event-ingestion operation, real adapter or agent configuration change in 7A.** The internal FixtureAdapter validates synthetic events and round-trips metadata for tests; it reports `supported:false`. An example event contract, not an HTTP submission:
+
+```json
+{
+  "event_id":"33333333-3333-4333-8333-333333333333",
+  "workspace_id":"11111111-1111-4111-8111-111111111111",
+  "adapter":"fixture","adapter_version":"1",
+  "observed_at":"2026-12-01T00:00:00Z",
+  "relative_path":"sample.py","event_kind":"replace",
+  "agent_name":"synthetic-agent","model_name":null,"session_id_hash":null,
+  "before_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "after_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "range_old":{"start":1,"end":1},"range_new":{"start":1,"end":1}
+}
+```
+
+Event IDs/workspace IDs are UUIDs. Adapter/version and optional independent agent/model names are 1–128 characters without ASCII controls. Time must include a timezone. Relative paths follow the canonical Python-path rules. Kinds are insert/delete/replace/rename; pre/post hashes and hashed session ID are optional lowercase SHA-256 strings; old/new ranges are independently optional validated LineRanges. Unknown fields/raw source/transcripts/session IDs are rejected. An absent model stays null even when an agent is named.
+
+Fixture normalization adds `origin:"fixture"`, target scope/snapshot, `mapping_status` (`exact_file`, `exact_hunk`, `unmapped`, `ambiguous`) and fixed explanatory `notes`. Mapping requires exact pre/post hashes, bounded 64 KiB/1000 lines per side and an exact operation/range match for a hunk. Missing hashes, staged scope, renames and later edited/moved/undone content stay unmapped; unchanged transitions/range mismatches are ambiguous. A matching file-only event is not line authorship. Fixture events never establish recorded_ai/mixed_recorded, including overlaps. No snapshot/lineage survives arbitrary edits. Internal fixture storage is capped at 500 events/repository and rejects nonfixture insertion; IDs cannot be rebound to different evidence.
+
+The existing Finding.source_attribution stays `unknown` in immutable review results. Both clients inspect source labels separately using the stored review fingerprint. Review provider/model identity is independent of source labels and event identities. See the [7A guide](stage-7a.md), [privacy](privacy.md) and [decision](decisions/0010-snapshot-source-labels.md).

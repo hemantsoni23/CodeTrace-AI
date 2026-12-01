@@ -35,8 +35,8 @@ h4 { font-size: .875rem; }
 .brand-icon { display: grid; place-items: center; height: 32px; width: 32px; border-radius: 8px; color: white; background: #293f78; font: 600 1rem ui-monospace, monospace; letter-spacing: -.08em; }
 .local-label { border-left: 1px solid var(--border); padding-left: 1.4rem; color: var(--muted); font-size: .875rem; }
 .topbar-note { margin-left: auto; color: var(--muted); font-size: .875rem; }
-.skip-link { position: fixed; top: -80px; left: 1rem; background: white; padding: .7rem; z-index: 3; }
-.skip-link:focus { top: .5rem; }
+.skip-link { opacity: 0; pointer-events: none; position: fixed; top: -80px; left: 1rem; background: white; padding: .7rem; z-index: 3; }
+.skip-link:focus { top: .5rem; opacity: 1; pointer-events: auto; }
 .welcome { max-width: 690px; margin: clamp(3rem, 9vh, 8rem) auto; padding: 0 1.5rem; }
 .welcome h1 { font-size: clamp(2.5rem, 5vw, 3.6rem); }
 .intro { color: var(--muted); max-width: 560px; margin: 1.25rem 0 2.5rem; font-size: 1.1rem; }
@@ -158,7 +158,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
   .empty-workspace { padding: 2rem 0; }
   .snapshot-meta { gap: .3rem 1rem; }
 }
-.workspace-tabs { display: flex; gap: .5rem; margin: -.5rem 0 2rem; border-bottom: 1px solid var(--border); }
+.workspace-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: -.5rem 0 2rem; border-bottom: 1px solid var(--border); }
 .workspace-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: .7rem 1.2rem; color: var(--muted); }
 .workspace-tabs button[aria-current=page] { border-bottom-color: var(--accent); color: var(--accent); }
 .review-form { margin: 1.5rem 0; padding: 1.5rem; }
@@ -226,3 +226,13 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .context-summary { margin: 1rem 0; overflow-wrap: anywhere; min-width: 0; }
 .context-summary li { margin: .75rem 0; }
 .context-summary button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+.source-label-evidence { overflow-wrap: anywhere; margin-block: 1rem; }
+.repository-page > .panel { margin-block: 1.5rem; padding: clamp(1rem, 3vw, 1.75rem); }
+.repository-page fieldset { min-width: 0; border: 0; padding: 0; }
+.repository-page fieldset > label { display: flex; flex-direction: column; gap: .5rem; margin-block: 1.25rem; max-width: 36rem; }
+.repository-page fieldset > p, .repository-page .footnote { overflow-wrap: anywhere; }
+
+.repository-page select { display: block; width: 100%; max-width: 100%; padding: .75rem; border: 1px solid var(--border); border-radius: 6px; background: white; color: inherit; font: inherit; }
+.repository-page .finding { border-left-color: var(--border); }
+.source-label-evidence .badge { display: inline-block; padding: .15rem .45rem; font-weight: 600; }

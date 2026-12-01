@@ -16,6 +16,8 @@ from .errors import ServiceError
 from .files import read_token
 from .indexing.cli import add_commands as add_index_commands
 from .indexing.cli import execute as execute_index
+from .provenance.cli import add_commands as add_provenance_commands
+from .provenance.cli import execute as execute_provenance
 from .repository_cli import add_commands, execute
 from .review_cli import add_commands as add_review_commands
 from .review_cli import execute as execute_review
@@ -137,6 +139,7 @@ def parser() -> argparse.ArgumentParser:
     add_commands(commands, common)
     add_review_commands(commands, common)
     add_index_commands(commands, common)
+    add_provenance_commands(commands, common)
     return result
 
 
@@ -165,6 +168,8 @@ def main() -> None:
             payload = execute(client, args)
         elif args.command in {"reviews", "jobs", "history"}:
             payload = execute_review(client, args)
+        elif args.command == "provenance":
+            payload = execute_provenance(client, args)
         elif args.command == "index":
             payload = execute_index(client, args)
         else:

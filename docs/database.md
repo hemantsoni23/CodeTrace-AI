@@ -1,6 +1,6 @@
 # Local database operations
 
-The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention schema **4** added provider configuration and waiting-state metadata; schema **5** adds index jobs and file/symbol/generation metadata; current schema **6** adds identifier frequencies and optional review-context configuration. Full source, diffs, prompts, raw exception text, and token values are not stored.
+The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention schema **4** added provider configuration and waiting-state metadata; schema **5** adds index jobs and file/symbol/generation metadata; schema **6** adds identifier frequencies and optional review-context configuration; current schema **7** adds source labels and provenance evidence metadata. Full source, diffs, prompts, raw exception text, and token values are not stored.
 
 ## Schema and migration contract
 
@@ -16,7 +16,7 @@ Root and Git metadata identity are checked again when reading. A missing/replace
 
 ## Upgrade from 2A
 
-Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 6. The access token remains valid. Browser sessions are recreated after restart.
+Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 7. The access token remains valid. Browser sessions are recreated after restart.
 
 ```sh
 backend/.venv/bin/codetrace-server stop --data-dir /tmp/codetrace-stage2a
@@ -92,3 +92,12 @@ Backend 0.9.0 adds nullable `jobs.context_options_json` and `indexed_terms(repos
 Identifier terms are casefolded AST names, limited to 256 distinct terms per file, 64 characters per term and frequency 1–100,000. Comments and literal/default/docstring values are excluded. The extractor version changes, so the next explicit refresh re-extracts older files to populate terms; migration does not read repository source. Existing file/symbol metadata stays searchable with a refresh notice. Changed/deleted files and index clear cascade terms. Review retention remains separate from index data.
 
 Expanded reviews retain requested options plus context references: relative paths, hashes, source scopes, ranges, candidate reasons, generation IDs, omissions, limits and completion-time staleness. Raw snippets, preview payloads and model prompts are transient. Validated model finding text can still quote source and remains subject to history deletion/retention. Backups can retain metadata and finding text independently. See the [6B guide](stage-6b.md).
+
+
+## Schema 7 provenance metadata
+
+Backend 0.10.0 adds `provenance_labels` and `provenance_events`, each with a repository foreign key (ON DELETE CASCADE) and a repository/snapshot index. Labels contain an ID, repository/scope/selected paths, exact snapshot/file hashes, path, optional changed after-side range, user-label kind, timestamp and a unique normalized target key. Repeating an identical target/kind returns the original label. Opposite/overlapping labels remain separate and resolve conservatively. Events contain only normalized bounded metadata and mapping status/notes; there is no public event-ingestion route or real adapter in 7A. Synthetic fixtures are explicitly identified.
+
+Schema-6 upgrade creates a private consistent backup and runs additive table/index creation. Review tables/results/feedback, request keys, context options, retention and index metadata are preserved; no review table is rebuilt. The migration test exercises those records through the API before and after upgrade.
+
+Labels/events do not reference review jobs or index generations. Review retention/history deletion and index clear leave them intact. There is no automatic provenance retention; both stores are capped at 500 entries per repository. Labels can be deleted individually, and removing a registration cascades labels/events. Backups can retain older records. Source, diff, prompts, transcripts, raw session IDs and free-text notes are not accepted as label/event payloads. Returning to an identical fingerprint can expose historical labels again; content binding is not edit lineage. See the [7A guide](stage-7a.md).

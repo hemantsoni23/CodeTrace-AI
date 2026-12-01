@@ -26,7 +26,7 @@ async function fixture(t: TestContext) {
   }, branch: 'main', head: null, is_active: true, created_at: '', updated_at: '' };
   const snapshot = (scope: string) => ({ repository_id: id, scope, snapshot_hash: hash,
     base_ref: null, captured_at: '', limits: repository.limits, limitations: [], untracked: ['space & name.py'], files: [] });
-  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs', 'history', 'feedback', 'retention', 'local_model', 'search', 'context'] };
+  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs', 'history', 'feedback', 'retention', 'local_model', 'search', 'context', 'provenance'] };
   const received: { method?: string; url?: string; authorization?: string }[] = [];
   let handler: ((request: IncomingMessage, response: ServerResponse) => boolean) | undefined;
   const server = createServer((request, response) => {
@@ -310,4 +310,22 @@ test('indexed search and source bind generation, repository, path, hash and cont
   const before = f.received.filter(item => item.url?.includes('/source?')).length;
   await assert.rejects(f.client.indexedSource({ ...input, path: '../outside.py' }), /invalid or incompatible/);
   assert.equal(f.received.filter(item => item.url?.includes('/source?')).length, before);
+});
+
+test('source labels accept 201 and bind returned metadata to the exact submitted target', async t => {
+  const f = await fixture(t); await f.client.connect(f.root);
+  let wrongTarget = false;
+  f.handle((request, response) => {
+    if (request.url !== '/api/v1/provenance/labels' || request.method !== 'POST') return false;
+    let body = ''; request.on('data', chunk => { body += chunk; });
+    request.on('end', () => {
+      const input = JSON.parse(body); assert.equal(input.repository_id, id); assert.equal(input.label, 'user_labelled_ai');
+      response.statusCode = 201; response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ ...input, paths: [], range: null, id: instance, snapshot_hash: wrongTarget ? 'b'.repeat(64) : input.snapshot_hash, content_hash: hash, created_at: '2026-12-01T00:00:00Z', source: 'user_action' }));
+    });
+    return true;
+  });
+  const input = { scope: 'unstaged' as const, snapshot_hash: hash, path: 'sample.py', label: 'user_labelled_ai' as const };
+  assert.equal((await f.client.labelSource(input)).id, instance);
+  wrongTarget = true; await assert.rejects(f.client.labelSource(input), /invalid or incompatible/);
 });

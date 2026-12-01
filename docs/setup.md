@@ -18,7 +18,7 @@ The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkt
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.9.0 uses schema 6. An existing schema-1–5 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.10.0 uses schema 7. An existing schema-1–6 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -49,7 +49,7 @@ Use **CodeTrace: Reconnect to Backend** after a service restart or settings chan
 
 The editor follows its selected workspace's repository ID and does not modify the dashboard's shared active selection. Both clients see the same fingerprint for unchanged scope inputs. Stale diffs require refresh; failures show actionable connection/permission/version/registration guidance in the view and CodeTrace output channel. The client has a 30-second request deadline and a 4 MiB response limit; redirects and environment proxy handling are not used.
 
-Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.6.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
+Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.7.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
 
 ## Deterministic review CLI
 
@@ -79,3 +79,12 @@ Backend 0.9.0/API 1/schema 6, dashboard/extension 0.6.0 add indexed filename/sym
 In Reviews, preview Diff only / Diff + AST / Related code without Ollama or a submitted job. AST expansion uses the selected saved snapshot and needs no index. Related mode uses an existing index, permits only currently tracked candidates and rechecks hashes. Selecting expanded context affects explicit local-model jobs; deterministic reviews remain unchanged. Native model submission prompts for context mode. CLI equivalents are `index search`, `index source`, `index context`, and `reviews start --context-mode`.
 
 Use the [6B walkthrough](stage-6b.md) for a runnable demo, expected results, limits and model prerequisites. CodeTrace neither installs nor changes your separately installed Ollama/model. Only confirm local-only mode after disabling that runtime's cloud features and restarting it as required by its configuration.
+
+
+## Snapshot source labels
+
+Backend 0.10.0/API 1/schema 7 and dashboard/extension 0.7.0 add explicit human/AI self-report labels. In the dashboard, open **Provenance**, choose the saved scope and label a file change or available changed range. For untracked files, select 1–20 paths explicitly. Refresh before labelling edited content. **Saved labels** pages show historical metadata with confirmed removal. Review findings offer **Inspect source labels** against their original fingerprint.
+
+VS Code commands are **Show Source Labels**, **Label Saved Change** and **Remove Source Label**. The source view can target current saved scopes or a selected review snapshot. Stale review snapshots are refused; historical label removal remains available. CLI `provenance show/label/list/delete` shares the same API and private token discovery. No model is needed.
+
+Schema 7 adds only provenance metadata tables and preserves existing history/index state. Label and fixture-event storage is separate from review retention/index clear, capped at 500 of each per repository. Registration removal cascades them; source/Git and independent backups stay intact. No agent capture/hook/configuration is enabled. Follow the [7A walkthrough](stage-7a.md) for a model-free demo and limits.

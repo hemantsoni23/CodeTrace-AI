@@ -1,3 +1,4 @@
+import { ReviewSourceLabels } from './ProvenancePanel';
 import { useEffect, useRef, useState } from 'react';
 import { ApiClient, errorText, type Finding, type FindingFeedback, type ReviewJob } from './api';
 
@@ -35,6 +36,7 @@ export function FindingCards({ api, job, onEvidence, disabled, onError }: {
       <p className="eyebrow">{finding.rule_id} · {finding.category} · {finding.severity} · source {finding.source_attribution}</p>
       <h3>{finding.title}</h3><p>{finding.description}</p><p>{finding.evidence}</p><p><strong>Suggested action:</strong> {finding.suggested_action}</p>
       <button disabled={disabled} onClick={() => onEvidence(finding)}>Open evidence · {finding.path}:{finding.line_start}–{finding.line_end}</button>
+      <ReviewSourceLabels api={api} job={job} path={finding.path} onError={onError} />
       <p className="footnote">Finding ID {finding.id} · after-side · {finding.location_status}</p>
       <label>Feedback for {finding.path}:{finding.line_start}<select value={ratings[finding.id]?.rating ?? ''} disabled={loading || saving || !!error}
         onChange={event => void rate(finding.id, event.target.value as FindingFeedback['rating'])}>

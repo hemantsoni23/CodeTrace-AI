@@ -14,7 +14,7 @@ The roadmap now targets a shared local Python backend, browser dashboard, editor
 | 4. Offline review jobs | Persistent background review jobs, deterministic findings, evidence navigation, shared history, and feedback. | **4A:** worker/lifecycle and one AST rule; **4B:** dashboard and extension review flow; **4C:** history, feedback, retention, and deletion. | 4A, 4B and 4C complete; Stage 4 complete. |
 | 5. Optional local AI | Explicit installed-model selection, bounded context, validated output, transparent failure, and measured real-model behaviour. | **5A:** provider integration/contract; **5B:** both-client controls and real-model verification. | 5A and 5B complete; Stage 5 complete. |
 | 6. Code intelligence | Incremental file/symbol indexing and explainable lexical/structural retrieval beyond the diff. | **6A:** AST extraction/index jobs; **6B:** bounded retrieval, search, and context inspection. | 6A and 6B complete locally. |
-| 7. Provenance and comparison | User labels, recorded evidence, conservative mappings, one supported opt-in adapter, and disclosed run comparison. | **7A:** labels/event contract and fixture mappings; **7B:** agent capability spike/adapter; **7C:** review filters and comparison. | Planned. |
+| 7. Provenance and comparison | User labels, recorded evidence, conservative mappings, one supported opt-in adapter, and disclosed run comparison. | **7A:** labels/event contract and fixture mappings; **7B:** agent capability spike/adapter; **7C:** review filters and comparison. | 7A complete; 7B next. |
 | 8. Evaluation and hardening | Labelled evaluation jobs, dashboard comparisons, regression coverage, and measured recovery/security behaviour. | **8A:** datasets/CLI/jobs/metrics; **8B:** comparisons and local security/recovery tests. | Planned. |
 | 9. Portfolio release | Accessible clients, complete local CLI/setup, upgrade checks, packaging, notices, architecture/API docs, and demo. | **9A:** usability/install/upgrade; **9B:** reproducible demo and release handoff. | Planned. |
 
@@ -106,6 +106,8 @@ The old six-stage roadmap is superseded. Offline review moves behind the shared-
 **Exit:** reviews can use explainable related code beyond the diff, and fixed fixtures verify incremental updates and selected context.
 
 ### 7A–7C — evidence and comparison
+
+**7A completed locally:** exact-snapshot file-change/range self-reports, conservative partial/conflict/mixed-label resolution, metadata-only history/deletion, both-client evidence views and CLI/API. Additive schema 7 preserves review/index data. The neutral event contract and exact pre/post operation mapper are fixture-tested, including missing identities, overlap, moves, undo and edits. Fixtures cannot become recorded AI; no real adapter/agent hook is enabled. See the [7A walkthrough](stage-7a.md). Stop for owner testing/push before the 7B capability investigation.
 
 - Default to unknown; distinguish user-labelled human/AI from recorded/mixed/ambiguous evidence. Bind labels to fingerprints/ranges and keep observed agent/model fields independent.
 - Test the neutral event schema and conservative snapshot/hunk mappings with synthetic events, including missing data, overlaps, moves, undo, and subsequent edits. Source labels appear in both clients with evidence drill-down.

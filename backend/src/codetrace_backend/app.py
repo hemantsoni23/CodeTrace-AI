@@ -21,6 +21,7 @@ from .history import HistoryStore, history_router
 from .indexing.service import IndexService, index_router
 from .jobs_store import JobStore
 from .local_runtime import LocalRuntime
+from .provenance.service import ProvenanceService, provenance_router
 from .repositories import RepositoryService, repository_router
 from .reviews import ReviewService, ReviewWorker, review_router
 from .schemas import (
@@ -167,6 +168,7 @@ def create_app(
             instance_id=instance,
             uptime_seconds=max(0, int(time.monotonic() - started)),
             capabilities=[
+                "provenance",
                 "context",
                 "search",
                 "indexing",
@@ -256,6 +258,11 @@ def create_app(
     app.include_router(review_router(reviews, authenticate, authenticate_write))
     app.include_router(history_router(HistoryStore(database), authenticate, authenticate_write))
     app.include_router(index_router(indexes, authenticate, authenticate_write))
+    app.include_router(
+        provenance_router(
+            ProvenanceService(database, repositories), authenticate, authenticate_write
+        )
+    )
     mount_dashboard(app, dashboard_directory)
     generated_schema = app.openapi
 

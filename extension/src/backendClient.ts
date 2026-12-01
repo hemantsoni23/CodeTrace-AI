@@ -4,12 +4,18 @@ import { ClientError, readToken, serviceAddress } from './credentials';
 import { Health, Status, RepositoryPage, RepositoryDetail, RepositoryRecord, Snapshot, DiffSnapshot, Scope, ReviewJob, JobPage, ReviewCreate } from './apiTypes';
 import { FindingFeedback, JobFeedback, RetentionSettings, HistoryDeletion, HistoryFilters, RuntimeProbe, ProviderReadiness } from './apiTypes';
 import { SearchPage, IndexedSource, IndexedSourceRequest } from './apiTypes';
+import { ProvenanceReport, SourceLabel, LabelCreate, LabelPage } from './apiTypes';
+import { validateProvenance, validateSourceLabel, sameLabelTarget } from './provenance';
 import { validateJob, findingEvidence } from './reviews';
 
 const MAX_RESPONSE = 4 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HASH = /^[0-9a-f]{64}$/;
 const errors: Record<string, string> = {
+  LABEL_TARGET_INVALID: 'Choose a collected Python change with added lines.',
+  LABEL_RANGE_INVALID: 'Choose at most 1000 contiguous changed after-side lines.',
+  LABEL_NOT_FOUND: 'This source label was removed. Refresh source labels.',
+  PROVENANCE_LIMIT: 'This repository retains 500 labels. Remove older labels before adding more.',
   INDEX_CHANGED: 'Index generation changed. Search or refresh the index again.',
   SOURCE_CHANGED: 'Saved source no longer matches the indexed hash. Refresh the index.',
   SOURCE_UNAVAILABLE: 'The indexed source is no longer included or available.',
@@ -111,7 +117,7 @@ export class BackendClient {
         response.on('error', () => request.destroy(new ClientError('SERVICE_UNAVAILABLE', 'The service disconnected. Check its terminal and reconnect.')));
         response.on('end', () => {
           try {
-            if (response.statusCode !== 200 && !(options && response.statusCode === 202)) {
+            if (response.statusCode !== 200 && !(options && (response.statusCode === 201 || response.statusCode === 202))) {
               if (response.statusCode && response.statusCode >= 300 && response.statusCode < 400) {
                 throw new ClientError('REDIRECT_REJECTED', 'The local service redirected this request. Use its exact loopback address.');
               }
@@ -130,7 +136,7 @@ export class BackendClient {
       });
       this.requests.add(request);
       const timer = setTimeout(() => request.destroy(new ClientError('REQUEST_TIMEOUT', options
-        ? 'Action response timed out; the backend may have accepted it. Refresh Reviews before repeating a submission.'
+        ? 'Action response timed out; the backend may have accepted it. Refresh the affected data before repeating the action.'
         : 'Local service request timed out. Check its terminal and retry.')), this.timeoutMs);
       request.on('error', error => reject(error instanceof ClientError ? error : new ClientError('SERVICE_UNAVAILABLE', 'Cannot reach CodeTrace. Start the backend explicitly and check Service URL, then reconnect.')));
       request.on('close', () => { clearTimeout(timer); this.requests.delete(request); });
@@ -208,6 +214,44 @@ export class BackendClient {
     snapshot(result, repository.id, scope, true);
     if (expectedHash && result.snapshot_hash !== expectedHash) invalid();
     return result;
+  }
+
+  private async verifyProvenance() {
+    await this.verify(true);
+    if (!this.historyCapabilities?.includes('provenance')) throw new ClientError('API_VERSION_UNSUPPORTED', 'Source labels require backend 0.10.0 or later.');
+  }
+
+  async provenance(scope: Scope, paths: string[] = [], expected: string | null = null): Promise<ProvenanceReport> {
+    await this.verifyProvenance();
+    const query = new URLSearchParams({ scope });
+    for (const path of paths) query.append('path', path);
+    if (expected) query.set('snapshot_hash', expected);
+    const result = await this.request<ProvenanceReport>(`/repositories/${this.selected!.id}/provenance?${query}`);
+    validateProvenance(result, this.selected!.id, scope, paths, expected);
+    return result;
+  }
+
+  async sourceLabels(offset = 0): Promise<LabelPage> {
+    await this.verifyProvenance();
+    const result = await this.request<LabelPage>(`/repositories/${this.selected!.id}/provenance/labels?limit=50&offset=${offset}`);
+    if (result.repository_id !== this.selected!.id || !Array.isArray(result.items) || result.items.length > 50 || !count(result.total) || result.offset !== offset || result.limit !== 50) invalid();
+    for (const label of result.items) validateSourceLabel(label, this.selected!.id);
+    return result;
+  }
+
+  async labelSource(input: Omit<LabelCreate, 'repository_id'>): Promise<SourceLabel> {
+    await this.verifyProvenance();
+    const result = await this.request<SourceLabel>('/provenance/labels', true, { post: true, body: { ...input, repository_id: this.selected!.id } });
+    validateSourceLabel(result, this.selected!.id);
+    if (!sameLabelTarget(result, input)) invalid();
+    return result;
+  }
+
+  async deleteSourceLabel(id: string): Promise<void> {
+    await this.verifyProvenance();
+    if (!UUID.test(id)) throw new ClientError('INVALID_SELECTION', 'Select a valid source-label UUID.');
+    const result = await this.request<{ id: string; deleted: boolean }>(`/provenance/labels/${id}`, true, { method: 'DELETE' });
+    if (result.id !== id || result.deleted !== true) invalid();
   }
 
   async search(query: string): Promise<SearchPage> {

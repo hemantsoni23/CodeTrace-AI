@@ -1,6 +1,30 @@
 # Current status
 
-**Stages 1–6 are implemented locally.** Checkpoint 6B completes code intelligence with indexed search, checked source, model-free context preview and optional AST/related context for local-model reviews. Next is **7A: evidence labels and provenance contracts**, after owner testing/push. Agent adapters, run comparison and labelled evaluation remain planned.
+**Stages 1–6 and checkpoint 7A are implemented locally.** 7A adds explicit snapshot-bound source labels and fixture provenance contracts. Next is **7B: agent capability investigation**, after owner testing/push; 7C comparison and Stage 8 evaluation remain planned. No real agent adapter/hook is enabled.
+
+## Checkpoint 7A
+
+Backend **0.10.0/API 1/schema 7**, dashboard/extension **0.7.0**. Four new operations bring the API to **43**. Additive label/event tables preserve existing review/index data. Labels bind repository/scope/fingerprint/path/content hash, optional changed after-side range, selected untracked paths, ID and timestamp. Identical targets/kinds deduplicate. Full, partial, conflicting and mixed self-reports resolve conservatively; unknown never implies human or AI. Review findings and reviewer model identity stay separate from source labels.
+
+Dashboard Provenance and native Show Source Labels / Label Saved Change / Remove Source Label expose current snapshots and paged historical metadata. Review findings inspect labels with their original scope/hash/all selected paths. Stale source is refused, while historical labels remain removable. Labels/events are independent of review retention and index clearing; registration removal cascades them. Storage caps are 500 labels and 500 internal fixture events/repository. No raw source/transcripts/prompts/raw session IDs/free-text notes are accepted as provenance payloads.
+
+Verified locally on **1 December 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend suite | **175 passed**. New exact/range/overlap/missing identity/hash/move/undo/staged/rename/bound fixture mappings; labels/dedup/conflict/partial/mixed/unknown; original findings independent; stale/restore/scopes/untracked; auth/CSRF/validation/privacy/capacity/paging/cascade; internal fixture event identity/rejection of real-adapter insertion; actual CLI show/label/list/stale/delete confirmation; real schema-6 backup and preservation of results/feedback/key/context/retention/index metadata. |
+| Shared Git reader | **20 passed**. |
+| Dashboard unit/component | **38 passed**, including captured scope/hash/range submission, confirmed/cancelled removal, stale refusal/no automatic retry, obsolete response cancellation, escaped fixture identities/no inferred model and pinned-review label requests. |
+| Chromium workflows | **9 passed** against a disposable actual backend. New source-label flow verifies unknown defaults, dedup/persistence, conflicts/removal confirmation, review sidecar labels, cross-scope isolation, stale submission and saved metadata. Desktop/390px screenshots inspected; responsive form spacing and navigation verified. The affected mobile/keyboard and provenance flows passed again after visual fixes. |
+| Extension unit/navigation | **29 passed**, including source-label metadata/target identity validation, rejection of forged recorded attribution and the new HTTP 201 success path. |
+| Actual backend/editor SDK | Passed shared label IDs with browser, restart persistence, original review result stability, changed-snapshot refusal/unknown and historical deletion, alongside existing identity/feedback/evidence checks. |
+| Installed native package | **0.7.0 VSIX passed** in isolated VS Code 1.148.0: Chromium → restart → native review/finding/feedback/model-fixture evidence, checked search/context and the new source-label document/ID/self-report metadata. Final source/index preserved; backend survives editor exit. Native label/removal picker clicking is not fully automated; direct source-label commands/readers and API/SDK writes were checked. |
+| Setup/contracts/package/lint | Locked offline backend upgrade reused cached dependencies; no new dependency. Shared contract, production build, editor compile, Ruff check/format and diff checks passed. MIT/client-only VSIX contains **16 files**, including the new provenance reader, with no engine/tests/credentials. Dependency metadata was checked against resolved tarballs; a pre-existing xml2js lock-version mismatch was corrected to 0.5.0 without changing its resolved artifact. |
+| Documented demo | The create-demo --review walkthrough passed unknown → AI self-report → conflict → removal; PY001 quantities.py:4–5/original attribution stayed unchanged; stale write refused, historical label reappeared only after exact fingerprint restoration; source/Git preserved. |
+| Documentation | **34 Markdown files/links/fences, 33 JSON examples, all 43 API operations and 23 Mermaid diagrams checked.** README/API/setup/architecture/privacy/database/stages, 7A walkthrough and decision updated. |
+| Scope | No global Ollama/model/agent configuration changes, new real-model quality claim or hosted CI result. Synthetic events remain fixtures and cannot establish recorded authorship. |
+
+Use the [7A walkthrough](stage-7a.md) to test without a model. It explains self-report labels, exact snapshot/range binding, conflicts/gaps, stale input, review-side evidence, CLI/editor commands and deletion. A restored identical fingerprint can expose historical labels again; hash matching is content binding rather than a continuous edit history. No project staging/commit/push occurred. Stop here before 7B.
 
 ## Checkpoint 6B
 

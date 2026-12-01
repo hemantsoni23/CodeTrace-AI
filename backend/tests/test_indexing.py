@@ -473,7 +473,7 @@ class IndexMigrationTests(unittest.TestCase):
             self.assertEqual(
                 HistoryStore(database).feedback("old-job")["items"][0]["rating"], "useful"
             )
-            self.assertEqual(database.status()["schema_version"], 6)
+            self.assertEqual(database.status()["schema_version"], 7)
             backup = next(database.path.parent.glob("*.bak"))
             self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
             with closing(sqlite3.connect(backup)) as connection:

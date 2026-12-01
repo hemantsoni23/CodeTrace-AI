@@ -33,3 +33,8 @@ export type SearchHit = Schemas['SearchHit'];
 export type IndexedSource = Schemas['IndexedSource'];
 export type ContextOptions = Schemas['ContextOptions'];
 export interface IndexedSourceRequest { generation_id: string; path: string; content_hash: string; line_start?: number; line_end?: number }
+
+export type ProvenanceReport = Schemas['ProvenanceReport'];
+export type SourceLabel = Schemas['SourceLabel'];
+export type LabelCreate = Schemas['LabelCreate'];
+export type LabelPage = Schemas['LabelPage'];

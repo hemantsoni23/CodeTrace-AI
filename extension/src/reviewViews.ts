@@ -5,6 +5,8 @@ import { Finding, JobSummary, ReviewJob, Scope, HistoryFilters, FindingFeedback,
 import { ClientError } from './credentials';
 import { editorLine, resolveWorkspacePath } from './navigation';
 import { pending, retryable, reviewText } from './reviews';
+import { ProvenanceReport } from './apiTypes';
+import { provenanceText } from './provenance';
 import { selectLocalModel } from './modelSelection';
 
 type Item = JobItem | FindingItem | vscode.TreeItem;
@@ -69,6 +71,7 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
       rateFinding: (id?: string, rating?: FindingFeedback['rating']) => this.rate(id, rating),
       deleteReview: () => this.remove(false), clearReviewHistory: () => this.remove(true),
       configureRetention: () => this.configureRetention(), searchCode: () => this.searchCode(),
+      showProvenance: (scope?: Scope) => this.showProvenance(scope), labelChange: () => this.labelChange(), removeSourceLabel: () => this.removeSourceLabel(),
       openIndexedSource: (input: IndexedSourceRequest) => this.openIndexedSource(input),
     };
     for (const [name, handler] of Object.entries(commands)) context.subscriptions.push(vscode.commands.registerCommand(`codetrace.${name}`, async (...args: any[]) => {
@@ -163,6 +166,85 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
         else await this.refresh();
       } catch (error) { if (epoch === this.epoch) this.fail(error); }
     })(), 1000);
+  }
+
+  private async collectProvenance(scope?: Scope) {
+    const epoch = this.epoch;
+    const { client, root } = await this.host.connection();
+    let hash: string | null = null, paths: string[] = [];
+    if (!scope) {
+      const choice = await vscode.window.showQuickPick([
+        ...(this.selected ? [{ label: 'Selected review snapshot', scope: this.selected.scope, review: true }] : []),
+        { label: 'Current unstaged changes', scope: 'unstaged' as const, review: false },
+        { label: 'Current staged changes', scope: 'staged' as const, review: false },
+        { label: 'Explicit untracked selection', scope: 'untracked' as const, review: false },
+      ], { placeHolder: 'Inspect source evidence for an exact saved scope' });
+      if (!choice) return;
+      scope = choice.scope;
+      if (choice.review && this.selected) { hash = this.selected.snapshot_hash; paths = this.selected.paths; }
+    }
+    if (scope === 'untracked' && !hash) {
+      const inspection = await this.host.inspection();
+      const selected = await vscode.window.showQuickPick(inspection.unstaged.untracked.map(label => ({ label })), { canPickMany: true, placeHolder: 'Select 1–20 explicit untracked files' });
+      if (!selected?.length) return;
+      if (selected.length > 20) throw new ClientError('INVALID_SELECTION', 'Select at most 20 paths.');
+      paths = selected.map(item => item.label).sort();
+      for (const file of paths) await resolveWorkspacePath(root, file);
+    }
+    const report = await client.provenance(scope, paths, hash);
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
+    return { client, report, epoch };
+  }
+
+  private async displayProvenance(report: ProvenanceReport) {
+    await vscode.window.showTextDocument(this.host.snapshot('provenance/source-labels.txt', provenanceText(report)), { preview: true });
+    return report;
+  }
+
+  private async showProvenance(scope?: Scope) {
+    const current = await this.collectProvenance(scope);
+    if (current) return this.displayProvenance(current.report);
+  }
+
+  private async labelChange() {
+    const current = await this.collectProvenance(); if (!current) return;
+    const { client, report, epoch } = current;
+    const file = await vscode.window.showQuickPick(report.files.filter(file => file.labelable).map(file => ({ label: file.path, file })), { placeHolder: 'Label a saved change; this is a self-report, not authorship proof' });
+    if (!file) return;
+    const target = await vscode.window.showQuickPick([
+      { label: 'All changed after-side lines in this file', range: null },
+      ...file.file.ranges.filter(range => range.end - range.start < 1000).map(range => ({ label: `Changed lines ${range.start}–${range.end}`, range: { start: range.start, end: range.end } })),
+    ], { placeHolder: 'Choose file-change or changed-range label' });
+    if (!target) return;
+    const label = await vscode.window.showQuickPick([
+      { label: 'User-labelled human', value: 'user_labelled_human' as const },
+      { label: 'User-labelled AI-assisted', value: 'user_labelled_ai' as const },
+    ], { placeHolder: 'Record an explicit user label; no agent/model will be inferred' });
+    if (!label) return;
+    if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
+    await client.labelSource({ scope: report.scope, paths: report.paths, snapshot_hash: report.snapshot_hash, path: file.file.path, range: target.range, label: label.value });
+    const updated = await client.provenance(report.scope, report.paths);
+    if (epoch === this.epoch) return this.displayProvenance(updated);
+  }
+
+  private async removeSourceLabel() {
+    const epoch = this.epoch;
+    const { client } = await this.host.connection();
+    let offset = 0;
+    while (epoch === this.epoch) {
+      const page = await client.sourceLabels(offset);
+      const choice = await vscode.window.showQuickPick([
+        ...page.items.map(label => ({ label: `${label.path} · ${label.label}`, description: `${label.scope} · ${label.snapshot_hash.slice(0, 12)}`, detail: label.id, id: label.id, next: false })),
+        ...(offset + page.items.length < page.total ? [{ label: 'Next labels page', id: '', next: true }] : []),
+      ], { placeHolder: 'Choose a historical source label to remove' });
+      if (!choice) return;
+      if (choice.next) { offset += 50; continue; }
+      if ((await vscode.window.showWarningMessage(`Remove label ${choice.id}? Source, Git and original review results stay intact. Backups can retain this label.`, { modal: true }, 'Remove label')) !== 'Remove label') return;
+      if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
+      await client.deleteSourceLabel(choice.id);
+      await vscode.window.showInformationMessage('Source label removed. Refresh source evidence to see the latest labels.');
+      return;
+    }
   }
 
   private async searchCode() {

@@ -146,6 +146,21 @@ MIGRATIONS = (
             "CREATE INDEX indexed_terms_lookup ON indexed_terms(repository_id, term, path)",
         ),
     ),
+    Migration(
+        7,
+        (
+            """CREATE TABLE provenance_labels (
+                id TEXT PRIMARY KEY, repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+                snapshot_hash TEXT NOT NULL, target_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL
+            )""",
+            "CREATE INDEX provenance_labels_snapshot ON provenance_labels(repository_id,snapshot_hash)",
+            """CREATE TABLE provenance_events (
+                id TEXT PRIMARY KEY, repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+                snapshot_hash TEXT NOT NULL, payload_json TEXT NOT NULL
+            )""",
+            "CREATE INDEX provenance_events_snapshot ON provenance_events(repository_id,snapshot_hash)",
+        ),
+    ),
 )
 
 
@@ -295,6 +310,13 @@ class Database:
                     connection.execute("SELECT context_options_json FROM jobs LIMIT 1").fetchone()
                     connection.execute(
                         "SELECT term, frequency FROM indexed_terms LIMIT 1"
+                    ).fetchone()
+                if MIGRATIONS[-1].version >= 7:
+                    connection.execute(
+                        "SELECT target_key,payload_json FROM provenance_labels LIMIT 1"
+                    ).fetchone()
+                    connection.execute(
+                        "SELECT snapshot_hash,payload_json FROM provenance_events LIMIT 1"
                     ).fetchone()
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ServiceError(
