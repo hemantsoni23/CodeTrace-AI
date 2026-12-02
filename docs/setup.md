@@ -42,6 +42,14 @@ CI=true DEBUG=pw:webserver npm --prefix dashboard run test:e2e
 
 The dashboard CI step already enables these readiness diagnostics and has a ten-minute outer limit. A startup timeout occurs before browser tests begin. Check the last fixture phase and HTTP probe result to distinguish initialization delays, a failed process and an unavailable listener. Changing this startup allowance does not increase individual browser-test timeouts. A port collision remains an explicit error; choose another `CODETRACE_E2E_PORT` rather than reusing a normal service.
 
+### GitHub Actions runner selection
+
+All four CI jobs use the explicit standard `macos-15-intel` label, including the Python 3.11/3.13 backend/reader matrices. This preserves macOS coverage while selecting the Intel pool rather than the ARM pool behind `macos-latest`. Node/Python, Playwright and VS Code downloads still select their normal runner architecture; there is no hardcoded ARM binary override. See GitHub's [supported runner labels](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+
+[Run 46669243963](https://github.com/hemantsoni23/CodeTrace-AI/actions/runs/46669243963), commit 2b06950, finished with failure because five jobs could not acquire a hosted runner after repeated attempts. Each affected check had no runner assigned and no executed steps, with a macOS ARM capacity annotation. Only engine (3.13) ran and passed. This differs from the older Playwright health-startup timeout: increasing a test/server timeout cannot fix a job that never obtains a machine.
+
+After committing/pushing the runner-label change, check the **new** workflow run. Re-running the old commit would still use its original `macos-latest` labels. Runner availability remains managed by GitHub; a hosted Intel pass is not claimed until that new run executes. Local Apple Silicon verification is independent of the hosted Intel matrix. Review the pinned image when GitHub changes or retires supported labels.
+
 ## VS Code extension
 
 Run `sh scripts/setup-dev.sh` to install locked extension dependencies, copy the MIT license, clean generated output, and compile TypeScript. Backend setup is separate. No Python interpreter is needed inside the extension runtime.

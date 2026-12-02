@@ -404,6 +404,8 @@ npm --prefix dashboard run test:e2e
 
 Backend tests use temporary loopback services and synthetic Git repositories for trust/registration, scope correctness, persistence, safe removal, migrations, backup, concurrency, and lifecycle. They never run repository code or commit changes. API tests also cover authentication, safe errors, and request/response bounds.
 
+GitHub Actions pins `macos-15-intel` for all four jobs (six executions including Python 3.11/3.13 matrices). The previous `macos-latest` ARM pool could not acquire runners for five jobs in [run 46669243963](https://github.com/hemantsoni23/CodeTrace-AI/actions/runs/46669243963); those jobs never reached checkout/tests. See [CI runner setup](docs/setup.md#github-actions-runner-selection). Local Apple Silicon checks remain separate from the hosted Intel matrix.
+
 Dashboard tests cover API credentials/CSRF, escaped source, stale and late responses, and untracked opt-in. Chromium integration tests exercise the built dashboard against a disposable backend, including reload, session expiry, removal, keyboard access, and a mobile viewport. They use port 8899 by default; set `CODETRACE_E2E_PORT` if it is occupied. Browser installation is a development/test step, not an application requirement. The fixture has a 120-second health-readiness window and streams startup phases. Use `CI=true DEBUG=pw:webserver npm --prefix dashboard run test:e2e` to inspect startup checks.
 
 Real editor integration test on macOS:

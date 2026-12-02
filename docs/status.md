@@ -297,6 +297,14 @@ Verified locally on 28 November 2026:
 
 The [API reference](api.md) covers every implemented endpoint and request/response contract. Use the [2B walkthrough](stage-2b.md) to test registration, inspection, restart, backup, and removal. The [database guide](database.md) describes failure/rollback handling.
 
+## GitHub-hosted runner acquisition failure
+
+Investigated on **2 December 2026**. [Run 46669243963](https://github.com/hemantsoni23/CodeTrace-AI/actions/runs/46669243963), attempt 1 at commit 2b06950, failed overall after five jobs could not acquire hosted runners. The authenticated Actions/check annotations confirmed the runner-acquisition failure and macOS ARM capacity constraint. Dashboard, extension, backend (3.11/3.13) and engine (3.11) were cancelled with no assigned runner and no executed steps; engine (3.13) acquired a runner and passed. This was not a test assertion, dependency installation or Playwright startup failure.
+
+The workflow now pins all four jobs to GitHub's documented standard **macos-15-intel** label, moving the six matrix executions away from the affected ARM pool while preserving macOS and Python 3.11/3.13 coverage. Node/Playwright/editor downloads retain their normal architecture detection. Test commands, timeouts, product/API versions and runtime behavior are unchanged.
+
+Local checks: **208 backend, 41 dashboard and 30 extension tests passed**, plus Ruff check/format. The extension's initial restricted local attempt could not bind test sockets; the permitted loopback rerun passed all 30. No product defect was inferred from those sandbox-only errors. The hosted Intel workflow must execute after the owner pushes this change; it has not been rerun here. No project staging/commit/push occurred. See [runner setup](setup.md#github-actions-runner-selection).
+
 ## Dashboard CI startup handling
 
 The [reported dashboard run](https://github.com/hemantsoni23/CodeTrace-AI/actions/runs/46585494781) timed out waiting 20 seconds for the test backend's health endpoint, before browser tests started. That excerpt does not identify the stalled phase. The run returned 404 through the available unauthenticated GitHub API/browser session, so its full hosted logs were not inspected. A local `CI=true` reproduction passed all nine workflows with the original limit; hosted slowness remains an inference rather than a confirmed root cause.

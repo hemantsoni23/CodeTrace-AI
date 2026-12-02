@@ -8,8 +8,9 @@ permissions:
   contents: read
 
 jobs:
+  # Avoid the macOS arm64 pool that could not acquire runners for run 46669243963.
   backend:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     strategy:
       matrix:
         python: ['3.11', '3.13']
@@ -25,7 +26,7 @@ jobs:
       - run: backend/.venv/bin/python -m unittest discover -s backend/tests -v
 
   engine:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     strategy:
       matrix:
         python: ['3.11', '3.13']
@@ -37,7 +38,7 @@ jobs:
       - run: PYTHONPATH=engine/src python -m unittest discover -s engine/tests -v
 
   dashboard:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v7
@@ -68,7 +69,7 @@ jobs:
           DEBUG: pw:webserver
 
   extension:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v7
