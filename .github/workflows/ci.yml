@@ -62,11 +62,22 @@ jobs:
       - run: npx playwright install chromium
         working-directory: dashboard
       - name: Dashboard browser tests
+        id: dashboard-browser-tests
         run: npm run test:e2e
         working-directory: dashboard
         timeout-minutes: 10
         env:
           DEBUG: pw:webserver
+      - name: Save failed browser diagnostics
+        if: ${{ failure() && steps.dashboard-browser-tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: dashboard-browser-failure
+          path: |
+            dashboard/test-results/**/trace.zip
+            dashboard/test-results/**/error-context.md
+          if-no-files-found: ignore
+          retention-days: 7
 
   extension:
     runs-on: macos-15-intel

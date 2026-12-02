@@ -408,6 +408,8 @@ GitHub Actions pins `macos-15-intel` for all four jobs (six executions including
 
 Dashboard tests cover API credentials/CSRF, escaped source, stale and late responses, and untracked opt-in. Chromium integration tests exercise the built dashboard against a disposable backend, including reload, session expiry, removal, keyboard access, and a mobile viewport. They use port 8899 by default; set `CODETRACE_E2E_PORT` if it is occupied. Browser installation is a development/test step, not an application requirement. The fixture has a 120-second health-readiness window and streams startup phases. Use `CI=true DEBUG=pw:webserver npm --prefix dashboard run test:e2e` to inspect startup checks.
 
+The bulk history test waits up to 60 seconds for its 21 recorded review IDs to complete successfully before enabling retention; its total test bound is 120 seconds. Retention is reset before each scenario. Failed CI browser tests save Playwright traces and error context as the seven-day `dashboard-browser-failure` artifact. See [browser-test completion and diagnostics](docs/setup.md#background-review-completion-and-failure-diagnostics).
+
 Real editor integration test on macOS:
 
 ```sh

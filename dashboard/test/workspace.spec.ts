@@ -24,6 +24,7 @@ test.beforeEach(async ({ request }) => {
   const fixture = JSON.parse(await readFile('test-results/workspace.json', 'utf8'));
   for (const root of [fixture.first, fixture.second]) await writeFile(path.join(root, 'sample.py'), 'value = \"<img src=x onerror=alert(1)>\"\n');
   const headers = { Authorization: `Bearer ${'e'.repeat(43)}` };
+  expect((await request.put('/api/v1/history/retention', { headers, data: { max_age_days: null, max_terminal_jobs: null } })).ok()).toBe(true);
   const page = await request.get('/api/v1/repositories', { headers });
   expect(page.ok()).toBe(true);
   for (const repository of (await page.json()).items) {
@@ -146,7 +147,7 @@ test('persisted reviews, deep links, matching evidence, stale refusal, separate 
 });
 
 test('history pagination, explicit feedback, deletion confirmation and global retention', async ({ page, request }) => {
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   const fixture = JSON.parse(await readFile('test-results/workspace.json', 'utf8'));
   await writeFile(path.join(fixture.first, 'sample.py'), 'try:\n    work()\nexcept:\n    pass\n');
   await signIn(page); await register(page, fixture.first, 'History demo');
@@ -159,10 +160,20 @@ test('history pagination, explicit feedback, deletion confirmation and global re
   await page.reload(); await expect(rating).toHaveValue('useful');
   const headers = { Authorization: `Bearer ${'e'.repeat(43)}` };
   const job = await (await request.get(`/api/v1/jobs/${jobId}`, { headers })).json();
+  const historyIds = [jobId];
   for (let index = 0; index < 20; index++) {
     const submitted = await request.post('/api/v1/reviews', { headers, data: { repository_id: job.repository_id, scope: 'staged' } });
     expect(submitted.status()).toBe(202);
+    historyIds.push((await submitted.json()).id);
   }
+  await expect.poll(async () => {
+    const response = await request.get(`/api/v1/jobs?repository_id=${encodeURIComponent(job.repository_id)}&limit=50`, { headers });
+    expect(response.ok()).toBe(true);
+    const items = (await response.json()).items as Array<{ id: string; status: string; error_code: string | null }>;
+    const jobs = new Map(items.map(item => [item.id, item]));
+    return historyIds.map(id => ({ id, status: jobs.get(id)?.status ?? 'missing', error_code: jobs.get(id)?.error_code ?? null }));
+  }, { timeout: 60000, intervals: [250, 500, 1000], message: 'The 21 owned history reviews must complete successfully before retention is enabled' })
+    .toEqual(historyIds.map(id => ({ id, status: 'completed', error_code: null })));
   await page.getByRole('button', { name: 'Refresh reviews', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Next reviews' })).toBeEnabled();
   await page.getByRole('button', { name: 'Next reviews' }).click();
@@ -192,8 +203,6 @@ test('history pagination, explicit feedback, deletion confirmation and global re
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: 'test-results/history-mobile.png', fullPage: true });
-  await expect.poll(async () => (await (await request.get('/api/v1/jobs?status=queued', { headers })).json()).total).toBe(0);
-  await expect.poll(async () => (await (await request.get('/api/v1/jobs?status=running', { headers })).json()).total).toBe(0);
   await page.getByRole('button', { name: 'Prune using saved policy' }).click();
   await page.getByRole('button', { name: 'Confirm history action' }).click();
   expect((await (await request.get('/api/v1/jobs', { headers })).json()).total).toBe(1);
