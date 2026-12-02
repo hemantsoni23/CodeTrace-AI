@@ -9,6 +9,19 @@ const strings = (value: unknown): value is string[] => Array.isArray(value) && v
 export const pending = (job: Pick<JobSummary, 'status'>) => job.status === 'queued' || job.status === 'running';
 export const retryable = (job: Pick<JobSummary, 'status'>) => ['failed', 'cancelled', 'interrupted'].includes(job.status);
 
+export interface FindingFilters { severity: string; category: string; rule: string; path: string }
+export const emptyFindingFilters: FindingFilters = { severity: '', category: '', rule: '', path: '' };
+export function normalizeFindingFilters(value: Partial<FindingFilters>): FindingFilters {
+  const filters = { ...emptyFindingFilters, ...value };
+  if (!['', 'warning', 'info'].includes(filters.severity) || !['', 'correctness', 'security', 'performance', 'maintainability'].includes(filters.category)
+      || !['', 'PY001', 'LLM001'].includes(filters.rule) || typeof filters.path !== 'string' || filters.path.length > 256) throw new ClientError('INVALID_FILTER', 'Choose valid finding filters and a path substring of at most 256 characters.');
+  return filters;
+}
+export function matchesFinding(finding: Finding, filters: FindingFilters) {
+  return (!filters.severity || finding.severity === filters.severity) && (!filters.category || finding.category === filters.category)
+    && (!filters.rule || finding.rule_id === filters.rule) && finding.path.toLowerCase().includes(filters.path.trim().toLowerCase());
+}
+
 export function validateJob(value: unknown, repositoryId: string, detail = true): asserts value is ReviewJob {
   function invalid(): never { throw new ClientError('INVALID_API_RESPONSE', 'Review data is invalid or belongs to another registered repository.'); }
   if (!record(value) || !uuid.test(value.id) || value.repository_id !== repositoryId || value.kind !== 'review'
@@ -70,7 +83,7 @@ export function findingEvidence(job: ReviewJob, finding: Finding, diff: DiffSnap
   return file;
 }
 
-export function reviewText(job: ReviewJob): string {
+export function reviewText(job: ReviewJob, filters: FindingFilters = emptyFindingFilters): string {
   const lines = [`CodeTrace review ${job.id}`, `Repository: ${job.repository_id}`, `Status: ${job.status}${job.cancel_requested ? ' (cancellation requested)' : ''}`,
     `Stage: ${job.stage ?? '—'}`, `Scope: ${job.scope}`, `Snapshot: ${job.snapshot_hash}`, `Created: ${job.created_at}`,
     `Finished: ${job.finished_at ?? '—'}`, `Duration: ${job.started_at && job.finished_at ? `${Math.max(0, (Date.parse(job.finished_at) - Date.parse(job.started_at)) / 1000).toFixed(2)} s` : '—'}`,
@@ -90,7 +103,9 @@ export function reviewText(job: ReviewJob): string {
         ...(selection.items ?? []).map(item => `${item.path}:${item.line_start}-${item.line_end} · ${item.role} · ${item.source_scope}${item.truncated ? ' · truncated' : ''}\nHash ${item.content_hash}\n${item.reasons.join(' ')}`),
         ...(selection.skipped ?? []).map(item => `Omitted: ${item.path}: ${item.reason}`), '');
     }
-    for (const finding of result.findings ?? []) lines.push(`${finding.rule_id} · ${finding.category} · ${finding.severity} · ${finding.path}:${finding.line_start}-${finding.line_end}`,
+    const visible = (result.findings ?? []).filter(finding => matchesFinding(finding, filters));
+    lines.push(`Showing ${visible.length} of ${result.findings?.length ?? 0} retained findings. View filters: ${JSON.stringify(filters)}. Full totals above are unchanged.`, '');
+    for (const finding of visible) lines.push(`${finding.rule_id} · ${finding.category} · ${finding.severity} · ${finding.path}:${finding.line_start}-${finding.line_end}`,
       `Finding ID: ${finding.id}`, finding.title, finding.description, finding.evidence, `Suggested action: ${finding.suggested_action}`,
       `Source attribution: ${finding.source_attribution}; ${finding.location_status} after-side location`, '');
     lines.push('Skipped files:', ...result.skipped.map(item => `${item.path}: ${item.reason}`), '', 'Limitations:', ...result.limitations);

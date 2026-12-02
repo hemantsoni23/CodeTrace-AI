@@ -239,3 +239,17 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .adapter-panel { overflow-wrap: anywhere; }
 .adapter-panel details { margin-block: 1rem; }
 .adapter-panel textarea { font-family: ui-monospace, monospace; font-size: .8125rem; }
+.finding-filters { display: flex; flex-wrap: wrap; gap: .75rem; border: 1px solid var(--border); border-radius: 8px; margin-block: 1rem; padding: 1rem; }
+.finding-filters label { flex: 1 1 140px; min-width: 0; }
+.finding-filters select, .comparison-panel select { display: block; width: 100%; max-width: 100%; margin-top: .5rem; padding: .75rem; border: 1px solid var(--border); border-radius: 6px; background: white; color: inherit; font: inherit; }
+.finding-filters button { align-self: end; }
+.comparison-panel { margin-block: 1.5rem; padding: clamp(1rem, 3vw, 1.75rem); overflow-wrap: anywhere; }
+.comparison-panel > section > label { display: block; max-width: 20rem; margin-block: 1rem; }
+.comparison-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.comparison-inputs > * { min-width: 0; }
+.comparison-inputs input { width: 100%; }
+.comparison-panel pre { max-height: 24rem; overflow: auto; white-space: pre-wrap; font-size: .8125rem; }
+.comparison-panel details { margin-block: 1rem; }
+.comparison-group { border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-block: 1rem; }
+.comparison-finding { border-top: 1px solid var(--border); margin-top: .75rem; }
+@media (max-width: 700px) { .comparison-inputs { grid-template-columns: 1fr; } }

@@ -253,7 +253,36 @@ flowchart TD
     Groups --> Output
 ```
 
-No comparison is persisted and schema 7 is unchanged. Oversized/incompatible results fail without partial counts. Source quoted in retained model findings may appear in the response, just as in original job reads. Evidence is historical and requires the existing scope/hash checks before opening current source. Client comparison controls and finding filters follow in 7C.2. Live Codex validation remains separately pending; see the [decision](decisions/0013-historical-candidate-comparison.md) and [guide](stage-7c-1.md).
+No comparison is persisted and schema 7 is unchanged. Oversized/incompatible results fail without partial counts. Source quoted in retained model findings may appear in the response, just as in original job reads. Evidence is historical and requires the existing scope/hash checks before opening current source. Dashboard/native comparison controls and finding filters are implemented in 7C.2 below. Live Codex validation remains separately pending; see the [decision](decisions/0013-historical-candidate-comparison.md) and [guide](stage-7c-1.md).
+
+## Current implementation: 7C.2 comparison consumers
+
+Both clients retain explicit baseline/candidate UUIDs in connected memory independently of selected history rows/pages/filters. A comparison is one cancellable authenticated GET, validated against requested roles/repository, completed results, bounded unique finding references, group cardinalities and full counts. Clients consume the backend's matching policy; they do not reimplement matching or persist comparison state. Superseded requests, disconnects and workspace/repository changes cannot populate a later view.
+
+Finding severity/category/rule/literal-path filters apply to saved findings only. A group remains visible when any member matches, keeping all members and unfiltered totals. Single-review filters leave persisted results and ratings intact. Explicit history refresh and local history mutations invalidate comparison results; external changes require another read. Native confirmed history deletion also resets selected-review/comparison IDs; ordinary refresh and retention changes retain pins. Native plain-text documents and React text rendering keep model/source prose inert.
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Client as Dashboard or VS Code
+    participant API as Local API
+    User->>Client: Pin baseline and candidate IDs
+    Client->>API: GET retained comparison
+    API-->>Client: Original runs, groups, totals and limits
+    Client->>Client: Validate identities and references
+    User->>Client: Filter displayed findings and groups
+    Client->>Client: Keep complete totals and whole groups
+    User->>Client: Open evidence for one original finding
+    Client->>API: GET retained original job
+    Client->>API: GET diff with original scope, hash and all paths
+    alt Original evidence still matches
+        API-->>Client: Bounded escaped source
+    else Source changed or job removed
+        API-->>Client: Safe stale or missing error
+    end
+```
+
+Evidence checks remain separate from comparison. The client rechecks retained identity/finding fingerprint before requesting the original scope/hash/all selected untracked paths, then validates location/path and suppresses obsolete responses. Stale source clears/refuses the source view while historical comparison remains; deleted history invalidates the report. Open editor documents remain independent copies. See [decision 0014](decisions/0014-comparison-client-state.md) and the [7C.2 guide](stage-7c-2.md).
 
 ## Target shared platform
 
@@ -275,11 +304,11 @@ flowchart LR
     Adapter["Opt-in provenance adapter"] -. recorded evidence .-> API
 ```
 
-The target diagram includes the implemented API/registry/dashboard/editor, review-job worker, and PY001 check, plus planned real adapter/comparison/evaluation components. One explicitly started backend serves both clients. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery are persisted.
+The target diagram includes the implemented API/registry/dashboard/editor, review-job worker, and PY001 check, plus planned real adapter/evaluation components. One explicitly started backend serves both clients. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery are persisted.
 
 The backend binds to `127.0.0.1` on a configurable port. A restrictive local token file authenticates non-browser requests. The dashboard is served from the same origin and exchanges the entered token for an HTTP-only, same-site cookie; state-changing requests require origin checks and CSRF protection. Tokens never belong in URLs, logs, or browser storage. Unauthenticated health exposes minimal readiness only; detailed health is authenticated. No wildcard CORS or arbitrary unregistered review paths are accepted.
 
-SQLite holds registrations, active selection, review jobs/findings, feedback/retention and schema-6 file/symbol/identifier/index-job metadata and review-context references. Schema 7 adds provenance labels/fixture evidence; future migrations add comparison and evaluation datasets/runs. Canonical roots stay local; source references use repository-relative paths. Full source, diffs, prompts, and transcripts are not retained by default. Future finding excerpts and metadata still require disclosure and deletion controls.
+SQLite holds registrations, active selection, review jobs/findings, feedback/retention and schema-6 file/symbol/identifier/index-job metadata and review-context references. Schema 7 adds provenance labels/fixture evidence; comparisons are transient, while future migrations add evaluation datasets/runs. Canonical roots stay local; source references use repository-relative paths. Full source, diffs, prompts, and transcripts are not retained by default. Future finding excerpts and metadata still require disclosure and deletion controls.
 
 The dashboard will cover repository management, scoped diffs, jobs/findings, history/comparison, provenance, evaluation, and settings/data. Clients use the same typed contract and backend validation; neither reproduces review or attribution business logic. Indexing is incremental and bounded; related code is labelled as candidate context with selection reasons. A first review must not require whole-repository indexing.
 
@@ -290,7 +319,7 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
 4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B complete:** search, checked source and optional AST/related review context. **7A complete:** explicit source labels, evidence views and fixture contracts. **7B.1 complete:** dated Codex capability assessment and noncapturing example inspector. **7B.2 preparation implemented:** isolated validation lab; live activation and capture validation await configuration opt-in.
 
-Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented. **7C.1** adds saved-run comparison through the API/CLI; client comparison controls, real adapters and evaluation remain planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
+Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented. **7C.1–7C.2** add saved-run comparison through API/CLI and both clients, including view-only finding filters and original-evidence guards. Real adapters and evaluation remain planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
 
 These boundaries reduce accidental path escape and execution through common Git integrations; they do not make trusted local tooling into a sandbox. Concurrent filesystem changes remain a limitation.
 

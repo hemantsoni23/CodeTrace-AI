@@ -2,7 +2,7 @@
   "name": "codetrace-local-review",
   "displayName": "CodeTrace",
   "description": "Review saved Python changes through one local backend with persisted findings and validated evidence.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "codetrace-local",
   "license": "MIT",
   "engines": {
@@ -157,6 +157,32 @@
       {
         "command": "codetrace.adapterStatus",
         "title": "CodeTrace: Inspect Provenance Adapter Support"
+      },
+      {
+        "command": "codetrace.compareReviews",
+        "title": "CodeTrace: Compare Saved Reviews",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "codetrace.refreshComparison",
+        "title": "CodeTrace: Refresh Review Comparison"
+      },
+      {
+        "command": "codetrace.clearComparison",
+        "title": "CodeTrace: Clear Review Comparison"
+      },
+      {
+        "command": "codetrace.openComparisonFinding",
+        "title": "CodeTrace: Open Comparison Finding Evidence"
+      },
+      {
+        "command": "codetrace.filterFindings",
+        "title": "CodeTrace: Filter Findings",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "codetrace.clearFindingFilters",
+        "title": "CodeTrace: Clear Finding Filters"
       }
     ],
     "viewsContainers": {
@@ -260,6 +286,16 @@
         {
           "command": "codetrace.searchCode",
           "when": "view == codetrace.changes"
+        },
+        {
+          "command": "codetrace.compareReviews",
+          "when": "view == codetrace.reviews",
+          "group": "navigation@2"
+        },
+        {
+          "command": "codetrace.filterFindings",
+          "when": "view == codetrace.reviews",
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [

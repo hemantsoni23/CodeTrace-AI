@@ -51,6 +51,15 @@ test('actual backend shares cookie/editor identities and fingerprints across rec
     const provenance = await client.provenance('unstaged', [], job.snapshot_hash);
     assert.equal(provenance.files.find(file => file.path === 'sample.py')?.source_attribution, 'unknown');
     const sourceLabel = await client.labelSource({ scope: 'unstaged', snapshot_hash: provenance.snapshot_hash, path: 'sample.py', label: 'user_labelled_ai', range: null });
+    let comparedRun = await client.startReview({ provider: 'deterministic', scope: 'staged', paths: [], snapshot_hash: null }, 'comparison-integration');
+    const comparedDeadline = Date.now() + 30000;
+    while (['queued', 'running'].includes(comparedRun.status) && Date.now() < comparedDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 50)); comparedRun = await client.job(comparedRun.id);
+    }
+    assert.equal(comparedRun.status, 'completed');
+    const comparison = await client.compareReviews(job.id, comparedRun.id);
+    assert.equal(comparison.counts.resolved, 1);
+    assert.equal(comparison.baseline.result!.findings![0].source_attribution, 'unknown', 'self-reports do not rewrite review comparison attribution');
     const browserLabels = await jsonRequest(fixture.address, `/api/v1/repositories/${repository.id}/provenance/labels`, 'GET', headers);
     assert.equal(browserLabels.body.items[0].id, sourceLabel.id);
     await fixture.stop(); await fixture.start();
@@ -64,6 +73,7 @@ test('actual backend shares cookie/editor identities and fingerprints across rec
     assert.deepEqual(persisted, job);
     assert.equal((await client.feedback(persisted)).items[0].rating, 'useful');
     assert.equal((await client.jobs({ status: 'completed', scope: 'unstaged', offset: 0 })).total, 1);
+    assert.deepEqual((await client.compareReviews(job.id, comparedRun.id)).groups, comparison.groups);
     assert.equal((await client.evidence(job.id, findingId)).finding.id, findingId);
     const restored = await client.refresh();
     assert.ok(restored.unstaged.files.some(file => file.path === 'sample.py'));
@@ -77,6 +87,7 @@ test('actual backend shares cookie/editor identities and fingerprints across rec
     await client.deleteSourceLabel(sourceLabel.id);
     assert.equal((await client.sourceLabels()).total, 0);
     assert.equal((await client.deleteJob(job.id)).deleted_jobs, 1);
+    await assert.rejects(client.compareReviews(job.id, comparedRun.id), error => (error as { code: string }).code === 'JOB_NOT_FOUND');
     assert.equal((await jsonRequest(fixture.address, `/api/v1/jobs/${job.id}/feedback`, 'GET', freshHeaders)).status, 404);
     assert.equal((await jsonRequest(fixture.address, `/api/v1/repositories/${repository.id}`, 'DELETE', freshHeaders)).status, 204);
     await assert.rejects(client.refresh(), error => (error as { code: string }).code === 'REPOSITORY_NOT_FOUND');

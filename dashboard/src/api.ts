@@ -14,6 +14,8 @@ export type JobSummary = Schemas['JobSummary'];
 export type Finding = Schemas['Finding'];
 export type ReviewCreate = Schemas['ReviewCreate'];
 export type JobPage = Schemas['JobPage'];
+export type ReviewComparison = Schemas['ReviewComparison'];
+export type ComparisonGroup = Schemas['ComparisonGroup'];
 export type FindingFeedback = Schemas['FindingFeedback'];
 export type RetentionSettings = Schemas['RetentionSettings'];
 export type LocalModelOptions = Schemas['LocalModelOptions'];
@@ -154,6 +156,9 @@ export class ApiClient {
   prune(signal?: AbortSignal) { return this.request<Schemas['HistoryDeletion']>('/history/prune', { method: 'POST', signal }); }
   job(id: string, signal?: AbortSignal) {
     return this.request<ReviewJob>(`/jobs/${encodeURIComponent(id)}`, { signal });
+  }
+  compareReviews(baseline: string, candidate: string, signal?: AbortSignal) {
+    return this.request<ReviewComparison>(`/reviews/compare?${new URLSearchParams({ baseline_id: baseline, candidate_id: candidate })}`, { signal });
   }
   startReview(payload: ReviewCreate, key: string, signal?: AbortSignal) {
     return this.request<ReviewJob>('/reviews', { method: 'POST', body: JSON.stringify(payload),

@@ -4,7 +4,9 @@ import { BackendClient, Inspection } from './backendClient';
 import { Finding, JobSummary, ReviewJob, Scope, HistoryFilters, FindingFeedback, LocalModelOptions, ContextOptions, IndexedSourceRequest } from './apiTypes';
 import { ClientError } from './credentials';
 import { editorLine, resolveWorkspacePath } from './navigation';
-import { pending, retryable, reviewText } from './reviews';
+import { pending, retryable, reviewText, emptyFindingFilters, FindingFilters, matchesFinding, normalizeFindingFilters } from './reviews';
+import { comparisonText, sameReviewTarget, visibleComparisonGroups } from './comparison';
+import { ReviewComparison } from './apiTypes';
 import { ProvenanceReport } from './apiTypes';
 import { adapterCapabilitiesText, provenanceText } from './provenance';
 import { selectLocalModel } from './modelSelection';
@@ -52,16 +54,25 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
   private busy = false;
   private attempt?: { body: string; key: string };
   private retryAttempt?: { id: string; key: string };
+  private findingFilters: FindingFilters = { ...emptyFindingFilters };
+  private comparison?: ReviewComparison;
+  private comparisonIds?: { baseline: string; candidate: string };
+  private comparisonEpoch = 0;
+  private comparisonRequest?: AbortController;
+  private comparisonStatus = '';
 
   constructor(context: vscode.ExtensionContext, private host: Host) {
     this.view.message = 'Review saved changes or open a persisted review by ID.';
     context.subscriptions.push(this, this.view, vscode.workspace.registerTextDocumentContentProvider('codetrace-review', {
       onDidChange: this.documentChanged.event,
       provideTextDocumentContent: uri => this.selected && uri.path === `/${this.selected.id}.txt`
-        ? reviewText(this.selected) + '\n\nFeedback (latest explicit ratings; not ground truth):\n' + Object.values(this.feedback).map(item => `${item.finding_id}: ${item.rating} (${item.updated_at})`).join('\n') : 'Review selection changed. Open this review by ID to refresh its metadata.',
+        ? reviewText(this.selected, this.findingFilters) + '\n\nFeedback (latest explicit ratings; not ground truth):\n' + Object.values(this.feedback).map(item => `${item.finding_id}: ${item.rating} (${item.updated_at})`).join('\n') : 'Review selection changed. Open this review by ID to refresh its metadata.',
+    }), vscode.workspace.registerTextDocumentContentProvider('codetrace-comparison', {
+      onDidChange: this.documentChanged.event,
+      provideTextDocumentContent: () => this.comparison ? comparisonText(this.comparison, this.findingFilters, this.comparisonStatus) : 'Comparison cleared or unavailable. Compare or refresh the saved review IDs to recheck retained history.',
     }));
     const commands: Record<string, (...args: any[]) => unknown> = {
-      review: (scope?: Scope) => this.start(scope), reviewModel: () => this.startModel(), refreshReviews: () => this.refresh(),
+      review: (scope?: Scope) => this.start(scope), reviewModel: () => this.startModel(), refreshReviews: () => { this.invalidateComparison(); return this.refresh(); },
       openReview: (id?: string | JobItem) => this.open(typeof id === 'string' ? id : id?.job.id),
       cancelReview: (item?: JobItem) => this.mutate('cancel', item?.job.id),
       retryReview: (item?: JobItem) => this.mutate('retry', item?.job.id),
@@ -72,6 +83,12 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
       deleteReview: () => this.remove(false), clearReviewHistory: () => this.remove(true),
       configureRetention: () => this.configureRetention(), searchCode: () => this.searchCode(),
       adapterStatus: () => this.showAdapterSupport(),
+      compareReviews: (baseline?: string, candidate?: string) => this.compareReviews(baseline, candidate),
+      refreshComparison: () => this.compareReviews(this.comparisonIds?.baseline, this.comparisonIds?.candidate),
+      clearComparison: () => this.invalidateComparison(true),
+      openComparisonFinding: (job?: string, finding?: string) => this.openComparisonFinding(job, finding),
+      filterFindings: (input?: Partial<FindingFilters>, status?: string) => this.filterFindings(input, status),
+      clearFindingFilters: () => this.filterFindings({}, ''),
       showProvenance: (scope?: Scope) => this.showProvenance(scope), labelChange: () => this.labelChange(), removeSourceLabel: () => this.removeSourceLabel(),
       openIndexedSource: (input: IndexedSourceRequest) => this.openIndexedSource(input),
     };
@@ -90,8 +107,8 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
     if (item instanceof JobItem && item.job.id === this.selected?.id) {
       const result = this.selected.result;
       if (!result) return [new vscode.TreeItem(this.selected.error_code ?? this.selected.stage ?? this.selected.status)];
-      const findings = (result.findings ?? []).map(finding => new FindingItem(finding));
-      return findings.length ? findings : [new vscode.TreeItem(`${result.checks_run} checks · ${result.summary}`)];
+      const findings = (result.findings ?? []).filter(finding => matchesFinding(finding, this.findingFilters)).map(finding => new FindingItem(finding));
+      return findings.length ? findings : [new vscode.TreeItem(`${findings.length}/${result.findings?.length ?? 0} findings match filters · ${result.checks_run} checks · ${result.summary}`)];
     }
     return [];
   }
@@ -176,6 +193,94 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
     if (epoch !== this.epoch) throw new ClientError('REQUEST_CANCELLED', 'Repository connection changed.');
     await vscode.window.showTextDocument(this.host.snapshot('provenance/adapter-support.txt', adapterCapabilitiesText(value)), { preview: true });
     return value;
+  }
+
+  private comparisonUri() { return vscode.Uri.from({ scheme: 'codetrace-comparison', path: '/comparison.txt' }); }
+
+  private invalidateComparison(clearIds = false) {
+    this.comparisonEpoch++; this.comparisonRequest?.abort(); this.comparison = undefined;
+    if (clearIds) this.comparisonIds = undefined;
+    this.documentChanged.fire(this.comparisonUri());
+  }
+
+  private async compareReviews(baseline?: string, candidate?: string): Promise<ReviewComparison | undefined> {
+    const epoch = this.comparisonEpoch;
+    baseline ??= await vscode.window.showInputBox({ prompt: 'Baseline completed review UUID from this repository', value: this.comparisonIds?.baseline ?? (this.selected?.status === 'completed' ? this.selected.id : ''), ignoreFocusOut: true });
+    if (!baseline) return;
+    candidate ??= await vscode.window.showInputBox({ prompt: 'Candidate completed review UUID from the same repository', value: this.comparisonIds?.candidate ?? (this.selected?.status === 'completed' && this.selected.id !== baseline ? this.selected.id : ''), ignoreFocusOut: true });
+    if (!candidate || epoch !== this.comparisonEpoch) return;
+    this.invalidateComparison(); const revision = this.comparisonEpoch;
+    this.comparisonIds = { baseline: baseline.trim().toLowerCase(), candidate: candidate.trim().toLowerCase() };
+    const ids = this.comparisonIds, controller = new AbortController(); this.comparisonRequest = controller;
+    return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Comparing saved CodeTrace reviews', cancellable: true }, async (_progress, token) => {
+      const cancellation = token.onCancellationRequested(() => controller.abort());
+      try {
+        const { client } = await this.host.connection();
+        const value = await client.compareReviews(ids.baseline, ids.candidate, controller.signal);
+        if (controller.signal.aborted || revision !== this.comparisonEpoch) return;
+        this.comparison = value; this.documentChanged.fire(this.comparisonUri());
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(this.comparisonUri()), { preview: true });
+        return value;
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (revision === this.comparisonEpoch) this.invalidateComparison();
+        throw error;
+      } finally {
+        cancellation.dispose(); if (this.comparisonRequest === controller) this.comparisonRequest = undefined;
+      }
+    });
+  }
+
+  private async filterFindings(input?: Partial<FindingFilters>, status = this.comparisonStatus) {
+    if (input === undefined) {
+      const severity = await vscode.window.showQuickPick(['All severities', 'warning', 'info'], { placeHolder: 'Finding severity' });
+      if (!severity) return;
+      const category = await vscode.window.showQuickPick(['All categories', 'correctness', 'security', 'performance', 'maintainability'], { placeHolder: 'Finding category' });
+      if (!category) return;
+      const rule = await vscode.window.showQuickPick(['All rules', 'PY001', 'LLM001'], { placeHolder: 'Finding rule' });
+      if (!rule) return;
+      const path = await vscode.window.showInputBox({ prompt: 'Finding path contains (literal, case-insensitive; blank for all)', value: this.findingFilters.path });
+      if (path === undefined) return;
+      if (this.comparison) {
+        const group = await vscode.window.showQuickPick(['All comparison groups', 'added', 'resolved', 'persisting', 'ambiguous'], { placeHolder: 'Comparison group status' });
+        if (!group) return;
+        status = group === 'All comparison groups' ? '' : group;
+      }
+      input = { severity: severity === 'All severities' ? '' : severity, category: category === 'All categories' ? '' : category, rule: rule === 'All rules' ? '' : rule, path };
+    }
+    if (!['', 'added', 'resolved', 'persisting', 'ambiguous'].includes(status)) throw new Error('Choose a valid comparison group filter.');
+    this.findingFilters = normalizeFindingFilters(input); this.comparisonStatus = status; this.comparisonEpoch++; this.comparisonRequest?.abort();
+    this.changed.fire(); if (this.selected) this.documentChanged.fire(this.uri(this.selected.id)); this.documentChanged.fire(this.comparisonUri());
+    return this.findingFilters;
+  }
+
+  private async openComparisonFinding(jobId?: string, findingId?: string) {
+    const value = this.comparison, revision = this.comparisonEpoch;
+    if (!value) throw new Error('Compare two completed reviews first.');
+    const choices = visibleComparisonGroups(value, this.findingFilters, this.comparisonStatus).flatMap(group => [value.baseline, value.candidate].flatMap((job, side) =>
+      (side ? group.candidate_finding_ids : group.baseline_finding_ids).map(id => {
+        const finding = job.result!.findings!.find(item => item.id === id)!;
+        return { label: `${side ? 'Candidate' : 'Baseline'} · ${finding.path}:${finding.line_start}`, description: `${group.status}: ${finding.title}`, jobId: job.id, findingId: id };
+      })));
+    if (!jobId || !findingId) {
+      const choice = await vscode.window.showQuickPick(choices, { placeHolder: 'Recheck the original retained run and saved evidence' });
+      if (!choice) return;
+      jobId = choice.jobId; findingId = choice.findingId;
+    }
+    const saved = [value.baseline, value.candidate].find(job => job.id === jobId);
+    const original = saved?.result?.findings?.find(finding => finding.id === findingId);
+    if (!saved || !original) throw new ClientError('INVALID_FINDING', 'Choose a finding from this comparison.');
+    const { client, root } = await this.host.connection();
+    let checked: Awaited<ReturnType<BackendClient['evidence']>>;
+    try { checked = await client.evidence(saved.id, original.id); }
+    catch (error) { if (error instanceof ClientError && error.code === 'JOB_NOT_FOUND') this.invalidateComparison(); throw error; }
+    const { job, file, finding } = checked;
+    if (!sameReviewTarget(saved, job) || finding.fingerprint !== original.fingerprint) throw new ClientError('EVIDENCE_INVALID', 'The retained review no longer matches this comparison. Refresh comparison.');
+    await resolveWorkspacePath(root, file.path);
+    if (revision !== this.comparisonEpoch || value !== this.comparison) throw new ClientError('REQUEST_CANCELLED', 'Comparison changed.');
+    const document = await vscode.workspace.openTextDocument(this.host.snapshot(file.path, file.after));
+    const start = editorLine(finding.line_start, document.lineCount), end = editorLine(finding.line_end, document.lineCount);
+    await vscode.window.showTextDocument(document, { preview: true, selection: new vscode.Range(start, 0, end, document.lineAt(end).text.length) });
   }
 
   private async collectProvenance(scope?: Scope) {
@@ -358,14 +463,15 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
 
   private async openFinding(id?: string): Promise<void> {
     const selected = this.selected;
+    const filters = this.findingFilters;
     if (!selected) throw new Error('Open a completed review first.');
-    id ??= (await vscode.window.showQuickPick((selected.result?.findings ?? []).map(finding => ({ label: `${finding.rule_id} · ${finding.path}:${finding.line_start}`, description: finding.title, id: finding.id })), { placeHolder: 'Open validated after-side evidence' }))?.id;
+    id ??= (await vscode.window.showQuickPick((selected.result?.findings ?? []).filter(finding => matchesFinding(finding, this.findingFilters)).map(finding => ({ label: `${finding.rule_id} · ${finding.path}:${finding.line_start}`, description: finding.title, id: finding.id })), { placeHolder: 'Open validated after-side evidence' }))?.id;
     if (!id) return;
     const epoch = this.epoch;
     const { client, root } = await this.host.connection();
     const { file, finding } = await client.evidence(selected.id, id);
     await resolveWorkspacePath(root, file.path);
-    if (epoch !== this.epoch || selected.id !== this.selected?.id) throw new ClientError('REQUEST_CANCELLED', 'Review selection changed.');
+    if (epoch !== this.epoch || selected.id !== this.selected?.id || filters !== this.findingFilters) throw new ClientError('REQUEST_CANCELLED', 'Review selection or finding filters changed.');
     const uri = this.host.snapshot(file.path, file.after);
     const document = await vscode.workspace.openTextDocument(uri);
     const start = editorLine(finding.line_start, document.lineCount), end = editorLine(finding.line_end, document.lineCount);
@@ -432,7 +538,7 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
     const value = { max_age_days: maxAge ? Number(maxAge) : null, max_terminal_jobs: maxCount ? Number(maxCount) : null };
     if ((maxAge && (!Number.isInteger(value.max_age_days) || value.max_age_days! < 1 || value.max_age_days! > 3650)) || (maxCount && (!Number.isInteger(value.max_terminal_jobs) || value.max_terminal_jobs! < 1 || value.max_terminal_jobs! > 1000))) throw new Error('Retention limits are out of range.');
     const answer = await vscode.window.showWarningMessage('Save global automatic retention? Enabled limits permanently delete finished jobs/findings/feedback across all repositories at startup and about every minute. Pending jobs and backups remain. Blank limits disable pruning.', { modal: true }, 'Save retention');
-    if (answer === 'Save retention') await client.retention(value);
+    if (answer === 'Save retention') { await client.retention(value); this.invalidateComparison(); }
   }
 
   private async dashboard(): Promise<void> {
@@ -450,6 +556,7 @@ export class ReviewViews implements vscode.TreeDataProvider<Item>, vscode.Dispos
 
   reset(): void {
     this.epoch++; this.listEpoch++; clearTimeout(this.timer);
+    this.invalidateComparison(true); this.findingFilters = { ...emptyFindingFilters }; this.comparisonStatus = '';
     const previous = this.selected;
     this.selected = undefined;
     if (previous) this.documentChanged.fire(this.uri(previous.id)); this.items = []; this.changed.fire();

@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **7C.1**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 46 API operations, including history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **7C.2**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 46 API operations, including history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -458,7 +458,7 @@ Registrations, canonical paths/filesystem identities, display names, exclusions/
 
 There is no backup HTTP endpoint. With the service stopped, `codetrace-server backup --data-dir <directory>` creates a private consistent SQLite backup. See [database operations](database.md) for migrations and recovery. Removing a registration never deletes its on-disk repository; removing service state/backups is separate local administration.
 
-Review-job submission/status/cancel/retry and persisted deterministic findings are implemented in 4A. Feedback, models and dashboard/editor review controls are implemented below; provenance and evaluation remain planned. Both existing inspection clients still use the same repository IDs and snapshot fingerprints.
+Review-job submission/status/cancel/retry and persisted deterministic findings are implemented in 4A. Feedback, models and dashboard/editor review controls are implemented below; provenance labels and comparison are implemented below; evaluation remains planned. Both inspection clients still use the same repository IDs and snapshot fingerprints.
 
 ## Editor client behaviour (3B)
 
@@ -1322,7 +1322,7 @@ Pair statuses are `incomplete`, `ambiguous`, `file_unavailable`, `fingerprint_ch
 
 ## Saved-run comparison (7C.1)
 
-Backend **0.13.0/API 1/schema 7** adds one authenticated read operation, bringing the API to **46 operations/37 paths**. No comparison job, database migration or model/agent invocation is created. Existing clients remain compatible; dashboard/native comparison controls follow in 7C.2.
+Backend **0.13.0/API 1/schema 7** adds one authenticated read operation, bringing the API to **46 operations/37 paths**. No comparison job, database migration or model/agent invocation is created. Dashboard/extension 0.9.0 consume this operation in 7C.2; the service version, routes and schema are unchanged.
 
 ### GET /api/v1/reviews/compare
 
@@ -1406,3 +1406,14 @@ The service reads both runs and findings in one SQLite read transaction. It neve
 | 413 | RESPONSE_TOO_LARGE: serialized response exceeds 4 MiB; no partial comparison. |
 
 Common service/database errors follow existing safe envelopes. Comparisons do not change jobs, labels, feedback, retention or keys and are not persisted. A returned comparison is a historical copy; later reads fail after deletion. The CLI uses the same API and a 4 MiB response bound, exits 0 on success and 1 with a safe code on failure. See the [7C.1 walkthrough](stage-7c-1.md) and [decision](decisions/0013-historical-candidate-comparison.md).
+
+
+### Dashboard and VS Code comparison consumers (7C.2)
+
+The dashboard's **Compare saved reviews** and native **Compare Saved Reviews** use this read operation with explicit baseline/candidate UUIDs. Both validate repository/run identities, completed results, group references/cardinalities and full counts before rendering. They render metadata/prose as text; no model text becomes HTML or an executable link. Matching remains exclusively in the backend.
+
+Severity, category, rule, literal case-insensitive path text (maximum 256 characters), and comparison-group status are **local view filters**. There are no new HTTP filter parameters or write requests. A matching finding keeps its entire comparison group visible, including ambiguous members; full group counts and original finding totals do not change. Single-review finding filters also leave original results/feedback intact. History-list filters retain their existing server-side meaning.
+
+Pins/reports are memory-only and survive history paging/filtering. Cancelling a comparison closes/ignores its read without cancelling reviews. Connection/repository changes and obsolete responses cannot replace the current selection. Explicit history refresh or local history mutations invalidate the report; compare again to observe external deletion/retention. Pins remain except that native confirmed history deletion resets the selected review and comparison IDs. Deleted-run errors clear the current report.
+
+A comparison is not current evidence. Opening either side first GETs `/api/v1/jobs/{job_id}`, verifies retained finding membership and original scope/snapshot/all untracked paths, then uses the existing repository diff operation with those original preconditions. Stale source is refused while historical results remain visible; missing history invalidates the report. This is a checked read at that time, not a continuous filesystem guarantee. Already opened editor documents remain independent historical copies. See the [client walkthrough](stage-7c-2.md).

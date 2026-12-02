@@ -5,6 +5,7 @@ import { ContextControls, ContextSummary } from './ContextControls';
 import { FindingCards } from './FindingCards';
 import { HistoryData } from './HistoryData';
 import { DiffViewer } from './DiffViewer';
+import { ComparisonPanel } from './ComparisonPanel';
 import { evidenceFile, pending, retryable } from './reviews';
 
 export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onError, onDeleted }: {
@@ -25,6 +26,7 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
   const [total, setTotal] = useState(0);
   const [job, setJob] = useState<ReviewJob | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [jobRefresh, setJobRefresh] = useState(0);
   const [listError, setListError] = useState('');
   const [jobError, setJobError] = useState('');
@@ -160,7 +162,7 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
     {actionError && <p role="alert" className="notice error">{actionError} If a submission response was lost, refresh recent reviews before starting another.</p>}
     <div className="reviews-grid">
       <aside className="panel recent-reviews" aria-label="Recent reviews">
-        <div className="section-heading"><h2>Review history</h2><button disabled={listLoading} onClick={() => setRefresh(value => value + 1)}>Refresh reviews</button></div>
+        <div className="section-heading"><h2>Review history</h2><button disabled={listLoading} onClick={() => { setRefresh(value => value + 1); setHistoryRevision(value => value + 1); }}>Refresh reviews</button></div>
         <form className="history-filters" onSubmit={event => {
           event.preventDefault(); const data = new FormData(event.currentTarget);
           setOffset(0); setFilters({ status: String(data.get('status')), scope: String(data.get('scope')),
@@ -208,15 +210,16 @@ export function ReviewWorkspace({ api, repository, draft, jobId, onOpenJob, onEr
             {job.result.provider !== 'deterministic' && <p className="notice">Model: {job.result.model ?? 'unavailable'} · runtime {job.result.runtime_version ?? 'unavailable'} · {job.result.context_scope} context, {job.result.context_bytes} bytes · {job.result.attempts} attempt(s), {job.result.latency_ms} ms. Runtime-reported prompt/output tokens: {job.result.prompt_tokens ?? 'unavailable'} / {job.result.completion_tokens ?? 'unavailable'}. Model suggestion text may quote source and is retained in history.</p>}
             <p className={`notice ${job.result.stale_at_completion ? 'warning' : ''}`}>{job.result.stale_at_completion === true ? 'Inputs had changed by completion.' : job.result.stale_at_completion === false ? 'Inputs matched at completion; opening evidence checks again.' : 'Finish-time freshness is unknown; opening evidence checks current inputs.'}</p>
             {job.result.context_selection && <ContextSummary api={api} repositoryId={repository.id} selection={job.result.context_selection} stale={job.result.context_stale_at_completion} onError={onError} />}
-            <FindingCards key={`${job.id}-${jobRefresh}`} api={api} job={job} onEvidence={finding => void openEvidence(finding)} disabled={evidenceLoading || !!jobError} onError={onError} />
+            <FindingCards key={`${job.id}-${jobRefresh}`} api={api} job={job} onEvidence={finding => void openEvidence(finding)} disabled={evidenceLoading || !!jobError} onError={onError} onFilterChange={() => { evidenceRequest.current?.abort(); setEvidence(null); setEvidenceError(''); setEvidenceLoading(false); }} />
             {!!job.result.skipped.length && <details><summary>Skipped files ({job.result.skipped.length})</summary><ul>{job.result.skipped.map((item, index) => <li key={index}><code>{item.path}</code>: {item.reason}</li>)}</ul></details>}
             <details><summary>Review limitations</summary><ul>{job.result.limitations.map((item, index) => <li key={index}>{item}</li>)}</ul></details>
           </>}
         </>}
       </section>
     </div>
+    <ComparisonPanel key={repository.id} api={api} repositoryId={repository.id} selected={job} revision={historyRevision} onOpenJob={onOpenJob} onError={onError} />
     <HistoryData api={api} repositoryId={repository.id} jobId={job?.id ?? null} pending={!job || pending(job)} onError={onError} onChanged={() => {
-      evidenceRequest.current?.abort(); setEvidence(null); setJob(null); setRefresh(value => value + 1); onDeleted?.();
+      evidenceRequest.current?.abort(); setEvidence(null); setJob(null); setRefresh(value => value + 1); setHistoryRevision(value => value + 1); onDeleted?.();
     }} />
     {evidenceLoading && <p role="status" className="notice">Checking reviewed evidence against saved inputs…</p>}
     {evidenceError && <p role="alert" className="notice warning">{evidenceError}</p>}

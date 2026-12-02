@@ -1,0 +1,5 @@
+import { ReviewComparison } from '../src/apiTypes';
+import { reviewJob } from './reviewFixture';
+
+export const comparisonCandidate = { ...structuredClone(reviewJob), id: '44444444-4444-4444-8444-444444444444', result: { ...structuredClone(reviewJob.result!), findings: [{ ...reviewJob.result!.findings![0], id: '55555555-5555-4555-8555-555555555555' }] } };
+export const comparisonFixture: ReviewComparison = { computed_at: '2026-12-02T01:00:00Z', candidate_only: true, matching_version: 'exact_location_title_v1', matching_fields: ['rule_id','rule_version','path','side','line_start','line_end','category','severity','normalized_title'], baseline: reviewJob, candidate: comparisonCandidate, input_differences: [], configuration_differences: [], counts: { baseline_findings: 1, candidate_findings: 1, added: 0, resolved: 0, persisting: 1, ambiguous: 0 }, groups: [{ match_key: 'c'.repeat(64), status: 'persisting', baseline_finding_ids: [reviewJob.result!.findings![0].id], candidate_finding_ids: [comparisonCandidate.result.findings[0].id] }], warnings: ['Candidate comparison only; no verified fix or semantic equivalence.'] };

@@ -1,6 +1,27 @@
 # Current status
 
-**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1 are implemented locally.** 7C.1 adds saved-run comparison through API/CLI. **7C.2 client controls and finding filters are next.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint. Stage 8 evaluation remains planned.
+**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1–7C.2 are implemented locally.** Saved-run comparison and finding filters are available in both clients as well as the API/CLI. **8A evaluation is next.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint.
+
+## Checkpoint 7C.2
+
+Backend **0.13.0/API 1/schema 7**, dashboard/extension **0.9.0**. Both clients consume the existing comparison GET; the API remains **46 operations/37 paths**. No backend route, migration, dependency or global model/agent configuration changes. Explicit baseline/candidate pins survive history paging/filtering. Reports expose original scope/hash/configuration/coverage, full counts, candidate groups and matching limits. Severity/category/rule/literal-path and comparison-status filters affect display only, retaining whole groups and unchanged complete totals.
+
+Comparison reads are cancellable; identity/reference/count validation and obsolete-response guards prevent a late or mismatched report from replacing the current selection. Explicit history refresh/local history mutations invalidate reports. IDs remain except for native confirmed history deletion, which resets selected-review and comparison state. External changes require another read. Evidence actions first reload retained history, then check original scope/hash/all untracked paths and finding membership/location before showing read-only source. Stale evidence is refused while historical results remain; deleted-run errors clear reports. Open editor documents remain independent historical copies.
+
+Verified locally on **2 December 2026**:
+
+| Check | Result |
+| --- | --- |
+| Dashboard unit/components | **49 passed**, including pinned selection, escaped metadata, unchanged filter totals, original evidence requests, stale/deleted handling, ID/count/reference validation, cancellation and obsolete responses. |
+| Extension unit/navigation | **35 passed**, including comparison contract validation, complete-group filter behavior, plain-text reports and authenticated cancellable GET/error handling. |
+| Actual backend/editor SDK | **1 integration test passed**, including persisted comparison after restart, original unknown attribution despite self-report labels, deleted-run refusal and existing source/feedback parity. |
+| Chromium workflows | **11 passed** in CI mode against the real disposable backend. Comparison flow covers stable pins/history filters, full totals, guarded evidence, refresh/deletion, single-review path filters and no extra jobs/source edits. Final desktop and 390px screenshots inspected. An existing broad LLM001 text locator was scoped to the finding to exclude the new rule option. |
+| Installed native package | **0.9.0 VSIX passed** in isolated VS Code 1.148.0: Chromium → service restart → native finding/feedback parity, comparison/filter commands and document updates, checked/stale evidence, externally deleted-run refresh, existing fixture-model/indexed-source/context/label checks. Source/index preserved; backend survives editor exit. Picker clicks and cancellation timing are not fully automated. |
+| Contracts/build/package | Shared API contract, production TypeScript/Vite build and extension compile passed. VSIX has **17 client-only files**, root MIT license, current README and compiled comparison code; no engine/tests/credentials. Client locks change only package versions. |
+| Model-free demo | Actual documented create-demo/CLI flow passed: PY001 quantities.py:4–5, repeated-run persisting candidate, exact handler edit yielding resolved/reversed-added candidates and disclosed snapshot differences; comparisons preserve source/Git. No model or hook call. |
+| Documentation | **43 Markdown files/links/fences, 38 JSON examples, all 46 API operations and 32 Mermaid diagrams checked.** README/API/setup/architecture/privacy/database/stages, extension README, [7C.2 guide](stage-7c-2.md) and [decision 0014](decisions/0014-comparison-client-state.md) updated. |
+
+Backend code is unchanged; its **208-test** comparison regression result is recorded under 7C.1, not a new run for this client checkpoint. No hosted CI or new real-model accuracy claim. The earlier macOS runner and bulk-history completion repairs remain intact. Stage 7C is complete; Stage 7's real-capture branch is still pending. Stop for owner testing/push before 8A. No project staging/commit/push occurred.
 
 ## Checkpoint 7C.1
 
@@ -335,7 +356,7 @@ Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lo
 
 ## Environment and limitations
 
-Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.13.0 with API version 1 and database schema 7; dashboard/extension are 0.8.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.13.0 with API version 1 and database schema 7; dashboard/extension are 0.9.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.

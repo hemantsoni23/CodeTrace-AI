@@ -47,7 +47,7 @@ async function main(): Promise<void> {
         '--user-data-dir', profile, '--extensions-dir', path.join(fixture.directory, 'extensions'), '--skip-welcome', '--skip-release-notes'],
     });
     assert.equal((await jsonRequest(fixture.address, '/api/v1/health')).status, 200, 'the backend stays running after the editor closes');
-    console.log('7B.1 editor smoke passed: shared API parity, scopes, diff/hunks, untracked, stale refresh, reconnect, source/index unchanged; reviews/findings/evidence shared feedback and explicit local-model result/evidence verified; indexed search/source/stale refusal and related context verified; backend survives editor exit.');
+    console.log('7C.2 editor smoke passed: shared API parity, review comparison and finding filters, stale/deleted comparison evidence refusal, scopes, diff/hunks, untracked, reconnect, source/index unchanged; reviews/findings/shared feedback, fixture-model/indexed search/context and source labels verified; backend survives editor exit.');
   } finally { await fixture.dispose(); }
 }
 

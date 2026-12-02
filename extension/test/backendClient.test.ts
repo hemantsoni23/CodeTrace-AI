@@ -8,6 +8,7 @@ import test, { TestContext } from 'node:test';
 import { BackendClient } from '../src/backendClient';
 import { readToken, serviceAddress } from '../src/credentials';
 import { reviewJob } from './reviewFixture';
+import { comparisonFixture } from './comparisonFixture';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const instance = '22222222-2222-4222-8222-222222222222';
@@ -26,7 +27,7 @@ async function fixture(t: TestContext) {
   }, branch: 'main', head: null, is_active: true, created_at: '', updated_at: '' };
   const snapshot = (scope: string) => ({ repository_id: id, scope, snapshot_hash: hash,
     base_ref: null, captured_at: '', limits: repository.limits, limitations: [], untracked: ['space & name.py'], files: [] });
-  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs', 'history', 'feedback', 'retention', 'local_model', 'search', 'context', 'provenance', 'adapter_inspection'] };
+  let status = { api_version: 1, instance_id: instance, capabilities: ['repositories', 'changes', 'reviews', 'jobs', 'history', 'feedback', 'retention', 'local_model', 'search', 'context', 'provenance', 'adapter_inspection', 'comparison'] };
   const received: { method?: string; url?: string; authorization?: string }[] = [];
   let handler: ((request: IncomingMessage, response: ServerResponse) => boolean) | undefined;
   const server = createServer((request, response) => {
@@ -328,4 +329,39 @@ test('source labels accept 201 and bind returned metadata to the exact submitted
   const input = { scope: 'unstaged' as const, snapshot_hash: hash, path: 'sample.py', label: 'user_labelled_ai' as const };
   assert.equal((await f.client.labelSource(input)).id, instance);
   wrongTarget = true; await assert.rejects(f.client.labelSource(input), /invalid or incompatible/);
+});
+
+test('saved comparison uses explicit authenticated GET, validates IDs and rejects forged result references', async t => {
+  const f = await fixture(t); await f.client.connect(f.root);
+  let payload = structuredClone(comparisonFixture);
+  f.handle((request, response) => {
+    if (!request.url?.startsWith('/api/v1/reviews/compare?')) return false;
+    assert.equal(request.method, 'GET'); response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(payload)); return true;
+  });
+  const result = await f.client.compareReviews(payload.baseline.id, payload.candidate.id);
+  assert.equal(result.counts.persisting, 1);
+  const query = new URL(f.received.at(-1)!.url!, f.address).searchParams;
+  assert.equal(query.get('baseline_id'), payload.baseline.id); assert.equal(query.get('candidate_id'), payload.candidate.id);
+  assert.ok(!f.received.at(-1)!.url!.includes(token));
+  payload = { ...payload, counts: { ...payload.counts, persisting: 9 } };
+  await assert.rejects(f.client.compareReviews(payload.baseline.id, payload.candidate.id), /does not match/);
+  await assert.rejects(f.client.compareReviews(payload.baseline.id, payload.baseline.id), /distinct review UUIDs/);
+});
+
+test('comparison cancellation aborts only its read request and safe server errors do not echo response text', async t => {
+  const f = await fixture(t); await f.client.connect(f.root);
+  let started!: () => void; const requested = new Promise<void>(resolve => { started = resolve; });
+  f.handle((request, response) => {
+    if (!request.url?.startsWith('/api/v1/reviews/compare?')) return false;
+    started(); response.setHeader('Content-Type', 'application/json'); return true;
+  });
+  const controller = new AbortController();
+  const pending = f.client.compareReviews(comparisonFixture.baseline.id, comparisonFixture.candidate.id, controller.signal);
+  await requested; controller.abort(); await assert.rejects(pending, error => (error as { code: string }).code === 'REQUEST_CANCELLED');
+  f.handle((request, response) => {
+    if (!request.url?.startsWith('/api/v1/reviews/compare?')) return false;
+    response.statusCode = 409; response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ error: { code: 'COMPARISON_NOT_COMPLETED', message: token } })); return true;
+  });
+  await assert.rejects(f.client.compareReviews(comparisonFixture.baseline.id, comparisonFixture.candidate.id), error => (error as Error).message.includes('completed results') && !(error as Error).message.includes(token));
+  assert.equal((await f.client.refresh()).repository.id, id);
 });

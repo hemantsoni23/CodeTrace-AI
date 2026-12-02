@@ -14,6 +14,8 @@ export type Hunk = Schemas['Hunk'];
 export type Scope = Snapshot['scope'];
 
 export type ReviewJob = Schemas['ReviewJob'];
+export type ReviewComparison = Schemas['ReviewComparison'];
+export type ComparisonGroup = Schemas['ComparisonGroup'];
 export type JobSummary = Schemas['JobSummary'];
 export type JobPage = Schemas['JobPage'];
 export type Finding = Schemas['Finding'];

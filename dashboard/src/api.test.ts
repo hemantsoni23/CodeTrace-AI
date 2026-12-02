@@ -76,3 +76,15 @@ it('posts review inputs with CSRF/idempotency and preserves every untracked evid
   const query = new URL(fetcher.mock.calls[2][0], 'http://127.0.0.1').searchParams;
   expect(query.getAll('path')).toEqual(input.paths); expect(query.get('snapshot_hash')).toBe('a'.repeat(64));
 });
+
+it('compares explicit saved IDs with a cancellable same-origin read and no submission key', async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json({})); vi.stubGlobal('fetch', fetcher);
+  const controller = new AbortController();
+  await new ApiClient().compareReviews('baseline & id', 'candidate/id', controller.signal);
+  const [address, options] = fetcher.mock.calls[0];
+  const query = new URL(address, 'http://127.0.0.1').searchParams;
+  expect(query.get('baseline_id')).toBe('baseline & id'); expect(query.get('candidate_id')).toBe('candidate/id');
+  expect(options.body).toBeUndefined(); expect(options.headers.has('Idempotency-Key')).toBe(false);
+  expect(options.credentials).toBe('same-origin'); expect(options.redirect).toBe('error');
+  controller.abort(); expect(options.signal.aborted).toBe(true);
+});

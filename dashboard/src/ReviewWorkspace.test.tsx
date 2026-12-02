@@ -141,3 +141,17 @@ it('shows local-model metadata and escapes model suggestion text', async () => {
   expect(screen.getByText(/Runtime-reported prompt\/output tokens/).textContent).toContain('unavailable');
   expect(container.querySelector('img')).toBeNull();
 });
+
+it('filters retained findings locally, preserves totals and clears checked source on filter changes', async () => {
+  const { api, props } = setup(); render(<ReviewWorkspace {...props} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Open evidence/ }));
+  await screen.findByLabelText('Validated finding evidence');
+  fireEvent.change(screen.getByLabelText('Finding category'), { target: { value: 'security' } });
+  expect(screen.getByText('No findings match these filters.')).toBeTruthy();
+  expect(screen.getByText(/Showing 0 of 1 retained findings/)).toBeTruthy();
+  expect(screen.queryByLabelText('Validated finding evidence')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear finding filters' }));
+  expect(screen.getByText(finding.title)).toBeTruthy();
+  expect(api.reviewEvidence).toHaveBeenCalledTimes(1);
+  expect(job.result!.findings).toHaveLength(1);
+});

@@ -4,7 +4,8 @@ import { ClientError, readToken, serviceAddress } from './credentials';
 import { Health, Status, RepositoryPage, RepositoryDetail, RepositoryRecord, Snapshot, DiffSnapshot, Scope, ReviewJob, JobPage, ReviewCreate } from './apiTypes';
 import { FindingFeedback, JobFeedback, RetentionSettings, HistoryDeletion, HistoryFilters, RuntimeProbe, ProviderReadiness } from './apiTypes';
 import { SearchPage, IndexedSource, IndexedSourceRequest } from './apiTypes';
-import { AdapterCapabilities, ProvenanceReport, SourceLabel, LabelCreate, LabelPage } from './apiTypes';
+import { AdapterCapabilities, ProvenanceReport, SourceLabel, LabelCreate, LabelPage, ReviewComparison } from './apiTypes';
+import { validateComparison } from './comparison';
 import { validateProvenance, validateSourceLabel, sameLabelTarget, validateAdapterCapabilities } from './provenance';
 import { validateJob, findingEvidence } from './reviews';
 
@@ -12,6 +13,11 @@ const MAX_RESPONSE = 4 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HASH = /^[0-9a-f]{64}$/;
 const errors: Record<string, string> = {
+  COMPARISON_SAME_RUN: 'Choose two distinct saved reviews.',
+  COMPARISON_NOT_COMPLETED: 'Both selected reviews must have completed results.',
+  COMPARISON_REPOSITORY_MISMATCH: 'Choose reviews from the same registered repository.',
+  COMPARISON_LIMIT: 'Comparison supports at most 100 retained findings per run.',
+  COMPARISON_UNAVAILABLE: 'A retained result cannot be compared with the current contract.',
   LABEL_TARGET_INVALID: 'Choose a collected Python change with added lines.',
   LABEL_RANGE_INVALID: 'Choose at most 1000 contiguous changed after-side lines.',
   LABEL_NOT_FOUND: 'This source label was removed. Refresh source labels.',
@@ -95,14 +101,15 @@ export class BackendClient {
     this.address = serviceAddress(address);
   }
 
-  private async request<T>(endpoint: string, authenticated = true, options?: { body?: unknown; key?: string; post?: true; method?: 'PUT' | 'DELETE' }): Promise<T> {
-    if (this.disposed) throw new ClientError('REQUEST_CANCELLED', 'The local connection was closed.');
+  private async request<T>(endpoint: string, authenticated = true, options?: { body?: unknown; key?: string; post?: true; method?: 'GET' | 'PUT' | 'DELETE'; signal?: AbortSignal }): Promise<T> {
+    if (this.disposed || options?.signal?.aborted) throw new ClientError('REQUEST_CANCELLED', 'The local request was cancelled.');
     const token = authenticated ? await readToken(this.tokenFile) : undefined;
-    if (this.disposed) throw new ClientError('REQUEST_CANCELLED', 'The local connection was closed.');
+    if (this.disposed || options?.signal?.aborted) throw new ClientError('REQUEST_CANCELLED', 'The local request was cancelled.');
     const body = options?.body === undefined ? undefined : JSON.stringify(options.body);
     if (body && Buffer.byteLength(body) > 65536) throw new ClientError('REQUEST_TOO_LARGE', 'Review request exceeds 64 KiB. Reduce selected paths.');
     return new Promise<T>((resolve, reject) => {
       const request = httpRequest({ hostname: '127.0.0.1', port: this.address.port, path: `/api/v1${endpoint}`,
+        signal: options?.signal,
         method: options?.method ?? (options ? 'POST' : 'GET'), agent: false, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(body ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } : {}),
           ...(options?.key ? { 'Idempotency-Key': options.key } : {}) },
@@ -135,10 +142,10 @@ export class BackendClient {
         });
       });
       this.requests.add(request);
-      const timer = setTimeout(() => request.destroy(new ClientError('REQUEST_TIMEOUT', options
+      const timer = setTimeout(() => request.destroy(new ClientError('REQUEST_TIMEOUT', options && options.method !== 'GET'
         ? 'Action response timed out; the backend may have accepted it. Refresh the affected data before repeating the action.'
         : 'Local service request timed out. Check its terminal and retry.')), this.timeoutMs);
-      request.on('error', error => reject(error instanceof ClientError ? error : new ClientError('SERVICE_UNAVAILABLE', 'Cannot reach CodeTrace. Start the backend explicitly and check Service URL, then reconnect.')));
+      request.on('error', error => reject(options?.signal?.aborted ? new ClientError('REQUEST_CANCELLED', 'The local request was cancelled.') : error instanceof ClientError ? error : new ClientError('SERVICE_UNAVAILABLE', 'Cannot reach CodeTrace. Start the backend explicitly and check Service URL, then reconnect.')));
       request.on('close', () => { clearTimeout(timer); this.requests.delete(request); });
       request.end(body);
     });
@@ -319,6 +326,17 @@ export class BackendClient {
     const result = await this.request<ReviewJob>(`/jobs/${id}`);
     validateJob(result, repository.id);
     if (result.id !== id) invalid();
+    return result;
+  }
+
+  async compareReviews(baseline: string, candidate: string, signal?: AbortSignal): Promise<ReviewComparison> {
+    baseline = baseline.trim().toLowerCase(); candidate = candidate.trim().toLowerCase();
+    if (!UUID.test(baseline) || !UUID.test(candidate) || baseline === candidate) throw new ClientError('INVALID_JOB_ID', 'Choose two distinct review UUIDs.');
+    if (signal?.aborted) throw new ClientError('REQUEST_CANCELLED', 'Comparison cancelled.');
+    const repository = await this.verify(true);
+    if (!this.historyCapabilities?.includes('comparison')) throw new ClientError('API_VERSION_UNSUPPORTED', 'Saved comparison requires backend 0.13.0 or later.');
+    const result = await this.request<ReviewComparison>(`/reviews/compare?${new URLSearchParams({ baseline_id: baseline, candidate_id: candidate })}`, true, { method: 'GET', signal });
+    validateComparison(result, repository.id, baseline, candidate);
     return result;
   }
 

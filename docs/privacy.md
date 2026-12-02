@@ -122,3 +122,10 @@ A later real-session experiment requires explicit configuration approval and nor
 Comparison is an authenticated read of two retained completed runs from one repository registration. It reads no current source/Git/labels and sends no model or agent request. It returns original retained findings and configuration, plus transient candidate groups/counts/differences. Retained model prose can quote source, so a saved comparison report has the same disclosure as saved job JSON. It contains no service token, raw prompt or newly collected source. Browser/CLI exports are independent copies and do not disappear when backend history is deleted.
 
 Comparison keys are hashes of a documented exact finding tuple, not encrypted identities, provenance evidence or proof of semantic equivalence. User feedback and source labels do not affect matching or turn unknown authorship into a recorded claim. Counts are not accuracy, quality or authorship percentages. Comparisons are not persisted by the service; existing job deletion/retention governs later availability. Live Codex capture is still disabled. See the [7C.1 guide](stage-7c-1.md).
+
+
+## Stage 7C.2 client comparison state
+
+Baseline/candidate selections, comparisons and finding filters stay in connected client memory, with no browser storage or backend comparison record. Filtering is a display operation and does not write feedback, labels, jobs or model requests. Original retained model prose may quote source and is rendered as inert text. Requests can be cancelled or superseded without cancelling a saved review.
+
+History refresh and local history changes invalidate the active comparison; changes in another client require an explicit comparison/refresh/evidence read. Evidence opening rechecks retained history, the original scope/fingerprint and every selected untracked path. Changed source is refused rather than reconstructed from metadata. Already opened VS Code documents and exported/copied reports can survive backend deletion independently. These checks describe the read instant and do not continuously monitor files. See the [client guide](stage-7c-2.md).

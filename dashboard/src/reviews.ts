@@ -4,6 +4,15 @@ export const pending = (job: Pick<ReviewJob, 'status'>) => job.status === 'queue
 export const retryable = (job: Pick<ReviewJob, 'status'>) => ['failed', 'cancelled', 'interrupted'].includes(job.status);
 export const reviewIdFromHash = () => /^#review=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(window.location.hash)?.[1] ?? null;
 
+export type FindingFilters = { severity: string; category: string; rule: string; path: string };
+export const emptyFindingFilters: FindingFilters = { severity: '', category: '', rule: '', path: '' };
+export function matchesFinding(finding: Finding, filters: FindingFilters) {
+  return (!filters.severity || finding.severity === filters.severity)
+    && (!filters.category || finding.category === filters.category)
+    && (!filters.rule || finding.rule_id === filters.rule)
+    && finding.path.toLowerCase().includes(filters.path.trim().toLowerCase());
+}
+
 export function evidenceFile(job: ReviewJob, finding: Finding, diff: Diff): DiffFile {
   const file = diff.files.find(file => file.path === finding.path);
   if (job.status !== 'completed' || !job.result?.findings?.some(item => item.id === finding.id)

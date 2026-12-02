@@ -23,6 +23,7 @@ export async function run(): Promise<void> {
   assert.ok(commands.includes('codetrace.searchCode'));
   assert.ok(commands.includes('codetrace.showProvenance'));
   assert.ok(commands.includes('codetrace.adapterStatus'));
+  for (const command of ['compareReviews', 'refreshComparison', 'clearComparison', 'openComparisonFinding', 'filterFindings', 'clearFindingFilters']) assert.ok(commands.includes(`codetrace.${command}`));
   assert.ok(commands.includes('codetrace.labelChange'));
   assert.ok(commands.includes('codetrace.removeSourceLabel'));
   assert.ok(commands.includes('codetrace.openIndexedSource'));
@@ -103,6 +104,43 @@ export async function run(): Promise<void> {
   const editorStarted = await vscode.commands.executeCommand<import('../src/apiTypes').ReviewJob>('codetrace.review', 'unstaged');
   assert.ok(editorStarted);
   assert.equal((await jsonRequest(address, `/api/v1/jobs/${editorStarted.id}`, 'GET', headers)).body.id, editorStarted.id);
+  let candidate = (await jsonRequest(address, `/api/v1/jobs/${editorStarted.id}`, 'GET', headers)).body;
+  const candidateDeadline = Date.now() + 30000;
+  while (['queued', 'running'].includes(candidate.status) && Date.now() < candidateDeadline) {
+    await new Promise(resolve => setTimeout(resolve, 50)); candidate = (await jsonRequest(address, `/api/v1/jobs/${editorStarted.id}`, 'GET', headers)).body;
+  }
+  assert.equal(candidate.status, 'completed');
+  const comparison = await vscode.commands.executeCommand<import('../src/apiTypes').ReviewComparison>('codetrace.compareReviews', reviewId, candidate.id);
+  assert.equal(comparison?.counts.persisting, 1);
+  const comparisonDocument = vscode.window.activeTextEditor!.document;
+  assert.equal(comparisonDocument.uri.scheme, 'codetrace-comparison');
+  assert.ok(comparisonDocument.getText().includes('Full groups: 0 added; 0 resolved; 1 persisting'));
+  async function documentContains(document: vscode.TextDocument, text: string) {
+    const deadline = Date.now() + 5000;
+    while (!document.getText().includes(text) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+    assert.ok(document.getText().includes(text), text);
+  }
+  await vscode.commands.executeCommand('codetrace.filterFindings', { category: 'security' });
+  await documentContains(comparisonDocument, 'Showing 0/1 groups');
+  assert.ok(comparisonDocument.getText().includes('1 persisting'));
+  await vscode.commands.executeCommand('codetrace.clearFindingFilters');
+  await documentContains(comparisonDocument, 'Showing 1/1 groups');
+  await vscode.commands.executeCommand('codetrace.openComparisonFinding', reviewId, finding.id);
+  assert.equal(vscode.window.activeTextEditor?.document.getText(), reviewSource);
+  await writeFile(path.join(root, 'sample.py'), reviewSource + '# comparison changed\n');
+  await assert.rejects(async () => vscode.commands.executeCommand('codetrace.openComparisonFinding', reviewId, finding.id), /Saved scope changed/);
+  await writeFile(path.join(root, 'sample.py'), reviewSource);
+  assert.equal((await jsonRequest(address, `/api/v1/jobs/${candidate.id}`, 'DELETE', headers)).status, 200);
+  await assert.rejects(async () => vscode.commands.executeCommand('codetrace.refreshComparison'), /no longer exists/);
+  await documentContains(comparisonDocument, 'Comparison cleared or unavailable');
+  await vscode.commands.executeCommand('codetrace.openReview', reviewId);
+  const filteredReviewDocument = vscode.window.activeTextEditor!.document;
+  await vscode.commands.executeCommand('codetrace.filterFindings', { category: 'security' });
+  await documentContains(filteredReviewDocument, 'Showing 0 of 1 retained findings');
+  await vscode.commands.executeCommand('codetrace.clearFindingFilters');
+  await documentContains(filteredReviewDocument, `Finding ID: ${finding.id}`);
+  await vscode.commands.executeCommand('codetrace.clearComparison');
+  console.log('Saved comparison, filters, stale evidence and deleted-run invalidation verified in native host');
   const runtime = process.env.CODETRACE_REAL_MODEL_ORIGIN
     ? { origin: process.env.CODETRACE_REAL_MODEL_ORIGIN, model: 'qwen2.5-coder:7b', close: async () => {} }
     : await modelFixture();

@@ -116,3 +116,6 @@ This is experimental validation state, not a migration or provenance_events inge
 ## Backend 0.13.0 historical comparison
 
 7C.1 keeps schema 7 and adds no persisted comparison table, key or job. Two completed review rows and their bounded findings are read within one transaction; comparison groups and computed_at exist only in the response. Original jobs/findings/feedback/labels are unchanged. Retention and deletion continue to own review lifetime: a comparison already returned is historical, while a later request for a deleted run returns JOB_NOT_FOUND. Unavailable current repository files do not prevent retained-history comparison. See the [comparison guide](stage-7c-1.md).
+
+
+Dashboard/extension 0.9.0 consume these transient comparisons in 7C.2. Pins and view filters are client memory, not database rows or retention policy. No schema/version change is needed. Explicit history refresh/local mutations invalidate the displayed comparison; later reads observe external deletion. Source evidence is requested separately using original saved-run preconditions. See the [client walkthrough](stage-7c-2.md).

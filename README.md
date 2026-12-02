@@ -2,7 +2,7 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental indexing, filename/symbol/identifier search, checked source excerpts, and explainable AST/related context are available. Preview context without a model, then explicitly select it for local-model reviews. Explicit snapshot-bound human/AI self-report labels and evidence views are available. A dated Codex capability assessment and metadata-only hook-example inspection are available. Compare completed saved runs through the API/CLI with disclosed matching limits. Live capture, client comparison controls, and evaluations remain planned.
+**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental indexing, filename/symbol/identifier search, checked source excerpts, and explainable AST/related context are available. Preview context without a model, then explicitly select it for local-model reviews. Explicit snapshot-bound human/AI self-report labels and evidence views are available. A dated Codex capability assessment and metadata-only hook-example inspection are available. Compare completed saved runs in the dashboard, VS Code or CLI with disclosed matching limits. Filter findings by severity, category, rule and path without changing saved results or comparison totals. Live capture and evaluations remain planned.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
@@ -106,7 +106,7 @@ flowchart TD
 
 **Stage 5 is implemented.** Choose the default offline deterministic reviewer or an explicitly selected local model. The dashboard lists installed models after local-only confirmation and requires a selected-model readiness check. VS Code provides **CodeTrace: Start Local Model Review**, with runtime, confirmation, model and scope prompts. CLI/API use the same persistent jobs, safe failure states and validated evidence. No provider fallback occurs.
 
-Backend **0.13.0**, API **1**, schema **7**; dashboard **0.8.0**, extension **0.8.0**. Schema upgrades preserve history with a private backup; 0.12.0 → 0.13.0 needs no migration. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
+Backend **0.13.0**, API **1**, schema **7**; dashboard **0.9.0**, extension **0.9.0**. Schema upgrades preserve history with a private backup; 0.12.0 → 0.13.0 needs no migration. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
 
 An initial **Qwen2.5-Coder 7B** sample on an M4/24 GB Mac completed four tiny reviews in about **8–10 seconds** each. It identified intended issues but also produced a false positive and misleading categories. See the [configuration, exact examples and manual judgment](docs/model-verification.md). Suggestions require review; this sample is not an accuracy benchmark.
 ```mermaid
@@ -126,7 +126,7 @@ flowchart TD
 
 ## Inspect Python structure
 
-Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. **6B completes Stage 6** with search, checked source, and optional review context. Current versions: backend **0.13.0/API 1/schema 7**, dashboard/extension **0.8.0**.
+Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. **6B completes Stage 6** with search, checked source, and optional review context. Current versions: backend **0.13.0/API 1/schema 7**, dashboard/extension **0.9.0**.
 
 ```sh
 backend/.venv/bin/codetrace-server index start "$repo_id" --data-dir /tmp/codetrace-stage6a
@@ -220,7 +220,7 @@ Checkpoint **7C.1** adds an authenticated API and CLI comparison of two complete
 backend/.venv/bin/codetrace-server jobs compare '<baseline UUID>' '<candidate UUID>' --data-dir /tmp/codetrace-demo-state
 ```
 
-The report includes both historical runs, candidate added/resolved/persisting groups, ambiguous duplicates, and saved input/reviewer/context differences. It reads no current source, invokes no model and persists no comparison. Exact rule/path/range/category/severity and normalized-title matching is deliberately limited: moved lines, renamed files and reworded suggestions do not match. “Resolved” means absent from the candidate result; it does not verify a fix. Counts are not code-quality or authorship scores. Dashboard/native comparison controls follow in **7C.2**; existing history filters remain available.
+The report includes both historical runs, candidate added/resolved/persisting groups, ambiguous duplicates, and saved input/reviewer/context differences. It reads no current source, invokes no model and persists no comparison. Exact rule/path/range/category/severity and normalized-title matching is deliberately limited: moved lines, renamed files and reworded suggestions do not match. “Resolved” means absent from the candidate result; it does not verify a fix. Counts are not code-quality or authorship scores. **7C.2** adds dashboard baseline/candidate controls and **CodeTrace: Compare Saved Reviews** in VS Code. Pins survive history paging and filters. Filter findings by severity, category, rule or literal path text, and comparison groups by status; the complete comparison counts remain visible. Expand original configuration and coverage before interpreting differences. Evidence actions recheck the retained run and its original scope, fingerprint and full untracked selection; changed source is refused. Cancel or clear a comparison without changing saved jobs.
 
 ```mermaid
 flowchart LR
@@ -230,13 +230,16 @@ flowchart LR
     Read --> Differences["Snapshot, policy and reviewer differences"]
     Group --> Report["Comparison report with matching limits"]
     Differences --> Report
+    Report --> Clients["Dashboard / VS Code / CLI"]
+    Clients --> Filters["View-only finding filters; keep full totals"]
+    Clients --> Evidence["Recheck original retained run and snapshot before source"]
 ```
 
-Use the [7C.1 walkthrough](docs/stage-7c-1.md) for a model-free demo. Live Codex capture remains disabled; the separate 7B.2 experiment still awaits explicit configuration approval.
+Use the [7C.2 walkthrough](docs/stage-7c-2.md) to try both clients without a model; the [7C.1 walkthrough](docs/stage-7c-1.md) covers the API/CLI. Live Codex capture remains disabled; the separate 7B.2 experiment still awaits explicit configuration approval.
 
 ## Architecture roadmap
 
-The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, optional local-model review, both-client controls and an initial real-model sample are implemented. Stage 6 implements incremental saved-file indexing and bounded, explainable related-context retrieval. Explicit self-report labels and fixture provenance contracts are implemented in 7A. Real adapters, comparison and broader evaluation remain planned.
+The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, optional local-model review, both-client controls and an initial real-model sample are implemented. Stage 6 implements incremental saved-file indexing and bounded, explainable related-context retrieval. Explicit self-report labels and fixture provenance contracts are implemented in 7A. Saved-run comparison and finding filters are implemented in 7C. Real adapters and broader evaluation remain planned.
 
 ```mermaid
 flowchart LR
@@ -419,7 +422,7 @@ npm run test:host
 
 After backend setup, the editor test downloads a test editor, matching CI, and owns a disposable backend, profile, and repository. It checks cookie/editor identity and fingerprint parity, scope contents, source diffs, new/deleted-range navigation, untracked inspection, stale rejection, reconnect, unchanged final source/index, and a backend that survives editor exit. The test runner supports current macOS app bundles whose executable is named `Code`.
 
-For the complete Chromium → service restart → real editor workflow, first build the dashboard and install its Chromium dependency, then run `npm --prefix extension run test:vertical`. It checks matching persisted job/finding IDs and evidence in both interfaces, plus native indexed source, stale-source refusal and related-context results using an explicit synthetic model fixture.
+For the complete Chromium → service restart → real editor workflow, first build the dashboard and install its Chromium dependency, then run `npm --prefix extension run test:vertical`. It checks matching persisted job/finding IDs and evidence in both interfaces, plus native comparison/filter commands, original-snapshot evidence guards, deleted-run refresh, indexed source and related-context results using an explicit synthetic model fixture.
 
 To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applications/Visual Studio Code.app/Contents/MacOS/Code'` before `npm run test:host`.
 
@@ -433,7 +436,7 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | 4 | Persistent review jobs, offline findings, shared history and feedback | 4A–4C complete: shared deterministic reviews, history, feedback, retention/deletion. |
 | 5 | Optional validated local-model review | 5A–5B complete: validated provider, all-client controls and a documented real-model sample. |
 | 6 | Incremental indexing and explainable related-context retrieval | 6A–6B complete: index jobs, search, checked source and optional AST/related review context. |
-| 7 | Source evidence, opt-in provenance adapter, and run comparison | 7A/7B.1/7C.1 implemented. 7B.2 live validation awaits configuration opt-in; 7C.2 comparison clients next. |
+| 7 | Source evidence, opt-in provenance adapter, and run comparison | 7A/7B.1/7C.1–7C.2 implemented. 7B.2 live validation awaits configuration opt-in; 8A evaluation next. |
 | 8 | Labelled evaluation jobs, dashboard comparisons, and hardening | Planned. |
 | 9 | Accessible clients, fresh installation/upgrade, documentation, and demo | Planned. |
 
@@ -447,7 +450,7 @@ Setup is explicit: `setup-backend.sh` prepares the locked API environment; `setu
 npm --prefix extension run package
 ```
 
-Use VS Code's **Extensions → Install from VSIX** to install `extension/codetrace-local-review-0.8.0.vsix`. It includes the MIT license and HTTP client, with no Python engine or token. Configure the separately started backend and register your trusted workspace first.
+Use VS Code's **Extensions → Install from VSIX** to install `extension/codetrace-local-review-0.9.0.vsix`. It includes the MIT license and HTTP client, with no Python engine or token. Configure the separately started backend and register your trusted workspace first.
 
 [Setup](docs/setup.md) · [Architecture](docs/architecture.md) · [API reference](docs/api.md) · [Database operations](docs/database.md) · [Historical stdio protocol](docs/protocol.md) · [Privacy](docs/privacy.md) · [Delivery stages](docs/stages.md) · [Status](docs/status.md)
 
