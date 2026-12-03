@@ -13,6 +13,8 @@ from .app import create_app
 from .client import LocalClient
 from .config import Settings, default_data_dir
 from .errors import ServiceError
+from .evaluation.cli import add_commands as add_evaluation_commands
+from .evaluation.cli import execute as execute_evaluation
 from .files import read_token
 from .indexing.cli import add_commands as add_index_commands
 from .indexing.cli import execute as execute_index
@@ -140,12 +142,19 @@ def parser() -> argparse.ArgumentParser:
     add_review_commands(commands, common)
     add_index_commands(commands, common)
     add_provenance_commands(commands, common)
+    add_evaluation_commands(commands)
     return result
 
 
 def main() -> None:
     args = parser().parse_args()
     try:
+        if args.command == "evaluations":
+            payload, code = execute_evaluation(args)
+            print(json.dumps(payload, indent=2, allow_nan=False))
+            if code:
+                raise SystemExit(code)
+            return
         if args.command == "start":
             start(Settings(args.data_dir, port=args.port if args.port is not None else 8765))
             return

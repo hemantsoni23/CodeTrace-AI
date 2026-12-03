@@ -1,6 +1,28 @@
 # Current status
 
-**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1–7C.2 are implemented locally.** Saved-run comparison and finding filters are available in both clients as well as the API/CLI. **8A evaluation is next.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint.
+**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1–7C.2 are implemented locally.** Saved-run comparison and finding filters are available in both clients as well as the API/CLI. **8A.1 evaluation foundation is implemented locally; 8A.2 persistent jobs/API are next.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint.
+
+## Checkpoint 8A.1
+
+Backend **0.14.0/API 1/schema 7**, dashboard/extension **0.9.0**; **46 HTTP operations/37 paths** unchanged. The new offline evaluation package includes a strict versioned **24-case** synthetic corpus, fixed **16 development / 8 designated held-out** split, draft labels/rationales/expected anchors, shared reader/PY001 runner, exact scoring and `evaluations datasets|dataset|run` CLI. It dispatches before service discovery and needs no running backend, registration, token or model. Fresh private temporary Git indexes/worktrees are removed per case; existing repositories are not used as fixture workspaces.
+
+The matching policy is exact_rule_anchor_v1: one exact rule/version/path/after-range match per issue, duplicate/partial predictions receive no extra credit, ambiguous cases stay unscored, undefined rates are null and skipped/unfinished known issues remain misses. Reports retain completion/failures/skips/no-checks separately and mark provenance unevaluated. Optional 0600 JSON export is bounded to 4 MiB and refuses existing destinations/final symlinks. No source/diff/prompt/private temporary root or credential is exported. No service database/route/migration/dependency or global runtime/agent change.
+
+Verified locally on **3 December 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend regression | **230 tests passed**, including **22 new evaluation tests** covering strict datasets/paths/anchors/resources, draft/split metadata, duplicate/partial/invalid/generic-rule scoring, null denominators, retained misses, cooperative cancellation/deadline, safe case/cleanup failures, actual full-corpus Git/rule behavior, cleanup and private export/CLI independence. |
+| Offline corpus sample | **24/24 completed**, 0 execution failures; **8 exact matches, 7 misses, 1 false positive**, plus 1 unscored ambiguous warning. 15 known issues, 7 clean cases, 3 ambiguous cases; 10/10 returned locations valid; 8 skipped files/no-checks cases. These are draft-label proxy outcomes, not independently judged accuracy or model-quality claims. |
+| Actual reader boundaries | Socket creation blocked during full-corpus runner test. Instruction-like/raising fixture source was not executed. Actual index/worktree rename metadata, deletion, binary/invalid syntax, filename spaces, no newline and limited source context exercised. No committed-history/staged-review benchmark claim. |
+| Existing client compatibility | **1 actual editor SDK integration passed** against backend 0.14.0, including saved comparison/restart/deletion/labels/feedback/evidence. Shared API contract check passed; clients/routes/schema unchanged. No new browser/native UI is claimed. |
+| Setup/package | Locked offline sync reused existing dependencies; only backend package version changed. Backend wheel/sdist built offline with bundled corpus and MIT. Actual wheel extracted outside the checkout loaded its own package and reproduced dataset hash/outcome counts. |
+| Documented walkthrough | Actual installed CLI listing/inspection/all-case run and exact guide report-reader snippet passed without service state/token, with private export and no-overwrite refusal. Project Git index hash and working-tree status preserved. |
+| Lint/documentation | Ruff check/format and whitespace checks passed. README/API/setup/architecture/privacy/database/stages, extension compatibility context, [evaluation protocol](evaluation.md), [8A.1 guide](stage-8a-1.md) and [decision 0015](decisions/0015-evaluation-foundation.md) updated. Documentation validation covers **46 Markdown files/links/fences, 38 JSON examples and all 46 API operations**; all **34 Mermaid diagrams parsed**. |
+
+The corpus is implementation-authored with AI-assisted draft labels, including a contextual clean judgment, and has not received independent owner/reviewer adjudication. Its designated held-out split is public and exercised by tests, not a blind independent benchmark. A report's execution success does not mean full check coverage or issue recall. Timings include fixture/Git/analysis/cleanup; hardware/runtime versions are in each report. Provenance and model/context-mode comparisons remain unevaluated.
+
+Earlier owner-pushed CI runs for commits 42d04d6 and 3789f1d were confirmed successful during the previous workflow investigation; this new 8A.1 work has no hosted result until the owner pushes it. No project staging/commit/push occurred. Stop for owner testing/push before **8A.2: persistent evaluation datasets/jobs/runs and authenticated API lifecycle**. Dashboard/model controls follow in 8A.3; live Codex capture remains independently disabled/pending explicit opt-in.
 
 ## Checkpoint 7C.2
 
@@ -356,7 +378,7 @@ Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lo
 
 ## Environment and limitations
 
-Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.13.0 with API version 1 and database schema 7; dashboard/extension are 0.9.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.14.0 with API version 1 and database schema 7; dashboard/extension are 0.9.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.

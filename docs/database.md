@@ -119,3 +119,10 @@ This is experimental validation state, not a migration or provenance_events inge
 
 
 Dashboard/extension 0.9.0 consume these transient comparisons in 7C.2. Pins and view filters are client memory, not database rows or retention policy. No schema/version change is needed. Explicit history refresh/local mutations invalidate the displayed comparison; later reads observe external deletion. Source evidence is requested separately using original saved-run preconditions. See the [client walkthrough](stage-7c-2.md).
+
+
+## Backend 0.14.0 offline evaluation foundation
+
+8A.1 retains schema 7 and adds no evaluation table/migration. The versioned synthetic dataset and labels are packaged resources; evaluations run synchronously through shared services without reading/writing the service database or review queue. Temporary synthetic indexes/worktrees are deleted per case. Optional private JSON exports are independent files, outside review retention, registration cascades and service backups. Existing data/IDs are unchanged by a 0.13.0 → 0.14.0 upgrade.
+
+Persistent evaluation datasets/jobs/runs with shared API lifecycle are the next checkpoint, 8A.2. No offline export is silently imported into existing history. See the [8A.1 guide](stage-8a-1.md) and [evaluation protocol](evaluation.md).

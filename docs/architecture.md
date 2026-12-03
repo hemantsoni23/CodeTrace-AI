@@ -75,7 +75,7 @@ Canonical workspace matching scans paginated registrations and requires the exac
 
 Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
 
-`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.8.0/API 1; backend 0.13.0 uses database schema 7. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.9.0/API 1; backend 0.14.0 uses database schema 7. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
 
 ## Current implementation: 4A review jobs
 
@@ -304,7 +304,7 @@ flowchart LR
     Adapter["Opt-in provenance adapter"] -. recorded evidence .-> API
 ```
 
-The target diagram includes the implemented API/registry/dashboard/editor, review-job worker, and PY001 check, plus planned real adapter/evaluation components. One explicitly started backend serves both clients. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery are persisted.
+The target diagram includes the implemented API/registry/dashboard/editor, review-job worker, and PY001 check, plus planned real adapter and queued/dashboard evaluation components. Offline fixture evaluation is implemented separately in 8A.1. One explicitly started backend serves both clients. Initially one in-process worker will run review jobs across registered repositories; an external queue or deployed worker is not required. Polling exposes job progress. Job status (`queued`, `running`, `completed`, `failed`, `cancelled`, `interrupted`) stays separate from the running review stage. Idempotency, cancellation, retry relationships, and interrupted-job recovery are persisted.
 
 The backend binds to `127.0.0.1` on a configurable port. A restrictive local token file authenticates non-browser requests. The dashboard is served from the same origin and exchanges the entered token for an HTTP-only, same-site cookie; state-changing requests require origin checks and CSRF protection. Tokens never belong in URLs, logs, or browser storage. Unauthenticated health exposes minimal readiness only; detailed health is authenticated. No wildcard CORS or arbitrary unregistered review paths are accepted.
 
@@ -319,8 +319,39 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
 4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B complete:** search, checked source and optional AST/related review context. **7A complete:** explicit source labels, evidence views and fixture contracts. **7B.1 complete:** dated Codex capability assessment and noncapturing example inspector. **7B.2 preparation implemented:** isolated validation lab; live activation and capture validation await configuration opt-in.
 
-Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented. **7C.1–7C.2** add saved-run comparison through API/CLI and both clients, including view-only finding filters and original-evidence guards. Real adapters and evaluation remain planned. A future evaluation CLI may use shared services directly offline; commands that use the running API must document that distinction.
+Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented. **7C.1–7C.2** add saved-run comparison through API/CLI and both clients, including view-only finding filters and original-evidence guards. 8A.1 adds the offline evaluation CLI described below, calling shared services directly without the running API. Real adapters, persistent evaluation jobs and dashboard/model evaluation remain planned.
 
 These boundaries reduce accidental path escape and execution through common Git integrations; they do not make trusted local tooling into a sandbox. Concurrent filesystem changes remain a limitation.
 
 References: [VS Code tree views](https://code.visualstudio.com/api/extension-guides/tree-view), [workspace trust](https://code.visualstudio.com/api/extension-guides/workspace-trust), and [Git diff](https://git-scm.com/docs/git-diff).
+
+
+## Current implementation: 8A.1 offline evaluation foundation
+
+The evaluation package loads only named bundled, versioned synthetic datasets through a strict bounded schema. Labels, source pairs, evidence anchors and split assignments are covered by the dataset SHA-256. Metadata inspection omits source. The default development split keeps designated held-out cases separate; labels remain visibly implementation-authored drafts, with no independent blind-benchmark claim.
+
+The CLI dispatches before service discovery/authentication. A shared synchronous runner materializes each case inside a fresh private temporary Git repository, stages its synthetic before state and reads the changed worktree through the production reader. Added files use intent-to-add, so actual Git rename/deletion metadata is exercised without commits. No existing repository, service database, model or agent is contacted. Repository code is parsed, never executed. Temporary repositories are removed after each case.
+
+```mermaid
+sequenceDiagram
+    participant CLI as Offline CLI
+    participant Dataset as Bundled dataset loader
+    participant Runner as Evaluation runner
+    participant Review as Shared Git reader and PY001
+    participant Score as Versioned scorer
+    CLI->>Dataset: Load named dataset and explicit split
+    Dataset-->>CLI: Validated cases, draft labels and content hash
+    CLI->>Runner: Run without service discovery or token
+    loop Selected cases
+        Runner->>Review: Collect disposable before/after saved snapshot
+        Review-->>Runner: Validated findings and coverage limitations
+        Runner->>Score: Match exact rule and evidence anchors
+        Score-->>Runner: One-to-one matches, duplicates, partials and misses
+    end
+    Runner-->>CLI: Metrics and per-case bounded report
+    CLI->>CLI: Optional exclusive private JSON export
+```
+
+Scoring uses exact rule/version/path/after-range identity, separately versioned from historical run comparison. One issue can receive one credit; duplicates and partial matches are false positives. Unsupported known issues and unfinished cases remain in recall denominators; ambiguous cases are visible but unscored. Locations require valid after-side changed evidence. Aggregate rates have explicit denominators and null when undefined. Failure/completion/skips/no-checks are distinct, and provenance metrics are unevaluated.
+
+The runner accepts cooperative cancellation/deadline checks for reuse by the later worker. It records safe per-case errors, continues independent cases when possible and preserves not-run cases after cancellation/deadline. JSON exports exclude raw source/diffs and are 4 MiB bounded with exclusive 0600 creation. No dataset/run table or HTTP route is added yet. See [decision 0015](decisions/0015-evaluation-foundation.md), the [protocol](evaluation.md) and [walkthrough](stage-8a-1.md).

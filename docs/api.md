@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **7C.2**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 46 API operations, including history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **8A.1**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 46 API operations, including history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **7C.2**
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.13.0` |
+| Service version | `0.14.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -140,7 +140,7 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.13.0",
+  "service_version": "0.14.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
   "capabilities": ["comparison", "adapter_inspection", "provenance", "context", "search", "indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
@@ -458,7 +458,7 @@ Registrations, canonical paths/filesystem identities, display names, exclusions/
 
 There is no backup HTTP endpoint. With the service stopped, `codetrace-server backup --data-dir <directory>` creates a private consistent SQLite backup. See [database operations](database.md) for migrations and recovery. Removing a registration never deletes its on-disk repository; removing service state/backups is separate local administration.
 
-Review-job submission/status/cancel/retry and persisted deterministic findings are implemented in 4A. Feedback, models and dashboard/editor review controls are implemented below; provenance labels and comparison are implemented below; evaluation remains planned. Both inspection clients still use the same repository IDs and snapshot fingerprints.
+Review-job submission/status/cancel/retry and persisted deterministic findings are implemented in 4A. Feedback, models and dashboard/editor review controls are implemented below; provenance labels and comparison are implemented below; queued evaluation through HTTP remains planned; the offline 8A.1 CLI is documented below. Both inspection clients still use the same repository IDs and snapshot fingerprints.
 
 ## Editor client behaviour (3B)
 
@@ -1417,3 +1417,20 @@ Severity, category, rule, literal case-insensitive path text (maximum 256 charac
 Pins/reports are memory-only and survive history paging/filtering. Cancelling a comparison closes/ignores its read without cancelling reviews. Connection/repository changes and obsolete responses cannot replace the current selection. Explicit history refresh or local history mutations invalidate the report; compare again to observe external deletion/retention. Pins remain except that native confirmed history deletion resets the selected review and comparison IDs. Deleted-run errors clear the current report.
 
 A comparison is not current evidence. Opening either side first GETs `/api/v1/jobs/{job_id}`, verifies retained finding membership and original scope/snapshot/all untracked paths, then uses the existing repository diff operation with those original preconditions. Stale source is refused while historical results remain visible; missing history invalidates the report. This is a checked read at that time, not a continuous filesystem guarantee. Already opened editor documents remain independent historical copies. See the [client walkthrough](stage-7c-2.md).
+
+
+## Offline evaluation CLI (8A.1; no HTTP operation)
+
+Backend **0.14.0/API 1/schema 7** keeps **46 operations/37 paths**. The `evaluations` CLI calls shared Python services directly and intentionally does not use an API address, HTTP request body, bearer token, cookie/CSRF or service data directory. It works while the service is stopped. No `POST /api/v1/evaluations` route or persisted evaluation job is implemented in this checkpoint; those belong to 8A.2.
+
+| Command | Inputs / output |
+| --- | --- |
+| `evaluations datasets` | Bundled IDs/versions/content SHA-256, split/label counts and draft-label limitations. |
+| `evaluations dataset python-review-v1` | Metadata plus case IDs, split assignments, labels/rationales and exact expected issue anchors; omits before/after source. |
+| `evaluations run python-review-v1` | Deterministic offline run; `--split development` default, or `held_out`/`all`; `--timeout` integer 1–300 seconds, default 60; optional `--output PATH` creates a new private JSON report. |
+
+The run response/report contains `format_version`, run UUID, execution status/timestamps/duration, dataset version/hash/label provenance, selected split/configuration, backend/engine/Python/Git/system/architecture versions, `matching_policy`, limitations, aggregate metrics and per-case status/checks/skips/findings/matches/misses. No fixture source, full diff, prompt, absolute temporary root or service credential is retained in the report. JSON is bounded to 4 MiB. Existing output destinations and final symlinks are refused; parent directories must already exist. There is no custom dataset-path/import or local-model option yet.
+
+Exit 0 means the selected cases executed successfully, not that every issue was found. Exit 2 preserves an incomplete/failed/cancelled report, with unfinished known issues still counted as misses. Exit 1 covers setup/input/output errors. Safe codes include EVALUATION_DATASET_NOT_FOUND, EVALUATION_DATASET_INVALID, EVALUATION_OPTIONS_INVALID, EVALUATION_SPLIT_EMPTY, EVALUATION_GIT_FAILED, EVALUATION_CASE_FAILED, EVALUATION_TIMEOUT, EVALUATION_CANCELLED, EVALUATION_OUTPUT_EXISTS and EVALUATION_REPORT_TOO_LARGE; private-file failures use existing file codes. A deadline is cooperative, with existing bounded Git/AST work checked at boundaries.
+
+Precision/recall are draft-label exact rule/anchor proxies, not human-validated model usefulness. Undefined denominators are null. Provenance is `not_evaluated` with null rates. See the [evaluation protocol](evaluation.md) for complete definitions and the [8A.1 walkthrough](stage-8a-1.md) for examples.
