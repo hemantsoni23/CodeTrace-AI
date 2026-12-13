@@ -67,7 +67,10 @@ def main() -> None:
             evaluation_runtime = ModelServer()
             evaluation_output = json.loads(json.dumps(OUTPUT))
             evaluation_output["findings"][0]["title"] = "<img src=x onerror=alert(1)>"
-            evaluation_runtime.answers = [json.dumps(evaluation_output), '{"findings":[]}']
+            evaluation_runtime.answers = [
+                json.dumps(evaluation_output),
+                '{"findings":[]}',
+            ]
             try:
                 fixture.write_text(
                     json.dumps(

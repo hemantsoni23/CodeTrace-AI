@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiClient, ApiError, type Diff, type Finding, type Repository, type ReviewJob } from './api';
 import { ReviewWorkspace } from './ReviewWorkspace';
@@ -71,12 +71,20 @@ describe('review workflow', () => {
   it('cancels a pending job and retries as a different persisted run', async () => {
     const cancelled: ReviewJob = { ...job, status: 'cancelled', result: null };
     const { api, props } = setup({ ...job, status: 'queued', result: null });
-    vi.spyOn(api, 'cancelReview').mockImplementation(async () => { vi.mocked(api.job).mockResolvedValue(cancelled); return cancelled; });
+    let completeCancellation!: (value: ReviewJob) => void;
+    vi.spyOn(api, 'cancelReview').mockImplementation(() => new Promise(resolve => { completeCancellation = resolve; }));
     vi.spyOn(api, 'retryReview').mockResolvedValue({ ...job, id, retry_of: job.id });
     render(<ReviewWorkspace {...props} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel review' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry with current saved inputs' }));
-    await waitFor(() => expect(props.onOpenJob).toHaveBeenCalledWith(id));
+    const detail = within(screen.getByRole('region', { name: 'Review detail' }));
+    fireEvent.click(await detail.findByRole('button', { name: 'Cancel review' }));
+    expect(api.cancelReview).toHaveBeenCalledWith(job.id, expect.any(AbortSignal));
+    expect(detail.queryByRole('button', { name: 'Retry with current saved inputs' })).toBeNull();
+    await act(async () => {
+      vi.mocked(api.job).mockResolvedValue(cancelled);
+      completeCancellation(cancelled);
+    });
+    await act(async () => { fireEvent.click(detail.getByRole('button', { name: 'Retry with current saved inputs' })); });
+    expect(props.onOpenJob).toHaveBeenCalledWith(id);
     expect(api.retryReview).toHaveBeenCalledWith(job.id, expect.any(String), expect.any(AbortSignal));
   });
 

@@ -464,8 +464,8 @@ Defaults are 20 Python files, 512 KiB per file, and 200 KiB of old/new context p
 ## Tests
 
 ```sh
-backend/.venv/bin/ruff check backend
-backend/.venv/bin/ruff format --check backend
+backend/.venv/bin/ruff check backend scripts/export-openapi.py scripts/create-demo.py dashboard/test/server.py
+backend/.venv/bin/ruff format --check backend scripts/export-openapi.py scripts/create-demo.py dashboard/test/server.py
 backend/.venv/bin/python -m unittest discover -s backend/tests -v
 PYTHONPATH=engine/src python3 -m unittest discover -s engine/tests -v
 npm --prefix extension test
