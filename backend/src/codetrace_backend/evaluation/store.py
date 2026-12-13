@@ -22,13 +22,17 @@ SUMMARY_SELECT = SELECT.replace(
 )
 
 
-def selected_cases(manifest, split):
-    return [case for case in manifest["cases"] if split == "all" or case["split"] == split]
+def selected_cases(manifest, split, case_ids=()):
+    return [
+        case
+        for case in manifest["cases"]
+        if (split == "all" or case["split"] == split) and (not case_ids or case["id"] in case_ids)
+    ]
 
 
 def checked_report(value: dict, job: dict) -> dict:
     report = EvaluationReport.model_validate(value).model_dump(mode="json")
-    expected = selected_cases(job["dataset"], job["options"]["split"])
+    expected = selected_cases(job["dataset"], job["options"]["split"], job["options"]["case_ids"])
     if (
         report["id"] != job["id"]
         or report["dataset"]
@@ -38,16 +42,45 @@ def checked_report(value: dict, job: dict) -> dict:
         or report["environment"]["backend_version"] != job["backend_version"]
         or report["matching_policy"] != job["matching_policy"]
         or [case["id"] for case in report["cases"]] != [case["id"] for case in expected]
-        or aggregate(report["cases"]) != report["metrics"]
+        or report["configuration"]["provider"] != job["options"]["provider"]
+        or report["configuration"]["local_model"] != job["options"]["local_model"]
+        or report["configuration"]["context"] != job["options"]["context"]
+        or report["configuration"]["case_ids"] != job["options"]["case_ids"]
+        or report["configuration"]["rules"]
+        != ({"LLM001": 1} if job["options"]["provider"] == "local_model" else {"PY001": 1})
+        or report["configuration"]["context_mode"]
+        != (
+            job["options"]["context"]["mode"]
+            if job["options"]["provider"] == "local_model"
+            else "not_applicable"
+        )
+        or aggregate(report["cases"], job["options"]["provider"]) != report["metrics"]
     ):
         raise ValueError("Report identity or aggregate mismatch")
     for outcome, case in zip(report["cases"], expected, strict=True):
         score = outcome["score"]
+        if job["options"]["provider"] == "local_model" and (
+            any(
+                score[key] is not None
+                for key in ("true_positives", "false_positives", "false_negatives")
+            )
+            or score["scored"]
+            or score["matched"]
+            or score["unmatched_finding_ids"]
+            or score["missed_issue_ids"]
+            or score["partial_finding_ids"]
+            or score["unscored_findings"] != len(outcome["findings"])
+        ):
+            raise ValueError("Model quality requires separate human judgments")
         if (
             outcome["label"] != case["label"]
             or outcome["split"] != case["split"]
             or score["policy"] != job["matching_policy"]
-            or score["true_positives"] + score["false_negatives"] != len(case["issues"])
+            or (
+                score["known_issues"] != len(case["issues"])
+                if job["options"]["provider"] == "local_model"
+                else score["true_positives"] + score["false_negatives"] != len(case["issues"])
+            )
             or score["finding_count"] != len(outcome["findings"])
         ):
             raise ValueError("Report case mismatch")
@@ -81,7 +114,11 @@ class EvaluationStore:
                 or value["options"]["dataset_id"] != value["dataset"]["id"]
                 or value["options"]["expected_sha256"] not in (None, value["dataset_sha256"])
                 or value["total_cases"]
-                != len(selected_cases(value["dataset"], value["options"]["split"]))
+                != len(
+                    selected_cases(
+                        value["dataset"], value["options"]["split"], value["options"]["case_ids"]
+                    )
+                )
                 or not 0 <= value["processed_cases"] <= value["total_cases"]
             ):
                 raise ValueError("Stored evaluation identity mismatch")
@@ -106,10 +143,16 @@ class EvaluationStore:
 
     def get(self, identifier):
         with self.database.connection() as connection:
+            connection.execute("BEGIN")
             row = connection.execute(SELECT + " WHERE e.id=?", (identifier,)).fetchone()
             if row is None:
                 raise ServiceError("EVALUATION_NOT_FOUND", "Evaluation job not found.", 404)
-            return self.record(row)
+            job = self.record(row)
+            if connection.execute("PRAGMA user_version").fetchone()[0] >= 9:
+                from .judgments import attach_judgments
+
+                attach_judgments(connection, job)
+            return job
 
     def replay(self, key, request_hash):
         if key is None:
@@ -129,7 +172,7 @@ class EvaluationStore:
 
     def create(self, options, manifest, key, request_hash, retry_of=None):
         manifest = DatasetDetail.model_validate(manifest).model_dump(mode="json")
-        count = len(selected_cases(manifest, options["split"]))
+        count = len(selected_cases(manifest, options["split"], options["case_ids"]))
         if not count:
             raise ServiceError("EVALUATION_SPLIT_EMPTY", "The selected dataset split has no cases.")
         identifier = str(uuid4())

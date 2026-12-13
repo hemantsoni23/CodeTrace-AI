@@ -1,9 +1,10 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from ..schemas import Finding, JobStatus, RepositoryLimits, ReviewSkip
+from ..context_models import ContextOptions, ContextSelection
+from ..schemas import Finding, JobStatus, LocalModelOptions, RepositoryLimits, ReviewSkip
 from .datasets import ExpectedIssue, Identifier, Text
 
 Split = Literal["development", "held_out", "all"]
@@ -59,9 +60,23 @@ class DatasetPage(Model):
 class EvaluationCreate(Model):
     dataset_id: Identifier
     split: Split = "development"
-    provider: Literal["deterministic"] = "deterministic"
+    provider: Literal["deterministic", "local_model"] = "deterministic"
+    local_model: LocalModelOptions | None = None
+    context: ContextOptions = Field(default_factory=ContextOptions)
     timeout_seconds: int = Field(default=60, ge=1, le=300, strict=True)
     expected_sha256: Digest | None = None
+    case_ids: list[Identifier] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def explicit_provider(self):
+        if len(self.case_ids) != len(set(self.case_ids)):
+            raise ValueError("Duplicate case IDs")
+        self.case_ids.sort()
+        if (self.provider == "local_model") != (self.local_model is not None):
+            raise ValueError("Model evaluation requires an explicit local-only runtime and model")
+        if self.provider == "deterministic" and self.context != ContextOptions():
+            raise ValueError("Expanded context is available only for model evaluation")
+        return self
 
 
 class EvaluationMetrics(Model):
@@ -74,9 +89,9 @@ class EvaluationMetrics(Model):
     ambiguous_cases: Count
     clean_cases: Count
     known_issues: Count
-    true_positives: Count
-    false_positives: Count
-    false_negatives: Count
+    true_positives: Count | None
+    false_positives: Count | None
+    false_negatives: Count | None
     precision: Rate | None
     recall: Rate | None
     false_positives_per_clean_change: Annotated[float, Field(ge=0)] | None
@@ -99,9 +114,10 @@ class IssueMatch(Model):
 class CaseScore(Model):
     policy: Literal["exact_rule_anchor_v1"]
     scored: bool
-    true_positives: Count
-    false_positives: Count
-    false_negatives: Count
+    true_positives: Count | None
+    false_positives: Count | None
+    false_negatives: Count | None
+    known_issues: Count | None = None
     matched: list[IssueMatch]
     unmatched_finding_ids: list[UUID]
     missed_issue_ids: list[Identifier]
@@ -135,12 +151,26 @@ class CaseOutcome(Model):
     files: list[OutcomeFile] = Field(max_length=5)
     findings: list[Finding] = Field(max_length=100)
     score: CaseScore
+    reviewer: "EvaluationReviewer | None" = None
+
+
+class EvaluationReviewer(Model):
+    model: str | None
+    model_digest: str | None
+    runtime_version: str | None
+    context_selection: ContextSelection | None
+    attempts: Count
+    prompt_tokens: Count | None
+    completion_tokens: Count | None
 
 
 class EvaluationConfiguration(Model):
-    provider: Literal["deterministic"]
-    rules: dict[Literal["PY001"], Literal[1]]
-    context_mode: Literal["not_applicable"]
+    provider: Literal["deterministic", "local_model"]
+    rules: dict[str, int]
+    context_mode: Literal["not_applicable", "diff_only", "diff_ast", "related"]
+    local_model: LocalModelOptions | None = None
+    context: ContextOptions = Field(default_factory=ContextOptions)
+    case_ids: list[Identifier] = Field(default_factory=list, max_length=100)
     scope: Literal["unstaged"]
     timeout_seconds: int = Field(ge=1, le=300)
 
@@ -205,6 +235,60 @@ class EvaluationSummary(Model):
 class EvaluationJob(EvaluationSummary):
     dataset: DatasetDetail
     result: EvaluationReport | None
+    judgments: list["CaseJudgment"] = Field(default_factory=list)
+    judgment_summary: "JudgmentSummary | None" = None
+
+
+class FindingDecision(Model):
+    finding_id: UUID
+    verdict: Literal["match", "false_positive", "uncertain"]
+    issue_id: Identifier | None = None
+
+    @model_validator(mode="after")
+    def matched_issue(self):
+        if (self.verdict == "match") != (self.issue_id is not None):
+            raise ValueError("Only a match must name an expected issue")
+        return self
+
+
+class JudgmentCreate(Model):
+    expected_revision: int = Field(ge=0, strict=True)
+    decisions: list[FindingDecision] = Field(max_length=100)
+
+
+class CaseJudgment(Model):
+    case_id: Identifier
+    revision: int = Field(ge=1)
+    decisions: list[FindingDecision] | None = Field(max_length=100)
+    updated_at: AwareDatetime
+
+
+class JudgmentSummary(Model):
+    policy: Literal["human_issue_assignment_v1"] = "human_issue_assignment_v1"
+    eligible_cases: Count
+    judged_cases: Count
+    pending_cases: Count
+    uncertain_findings: Count
+    complete: bool
+    known_issues: Count
+    true_positives: Count | None
+    false_positives: Count | None
+    false_negatives: Count | None
+    precision: Rate | None
+    recall: Rate | None
+    false_positives_per_clean_change: Annotated[float, Field(ge=0)] | None
+
+
+class EvaluationEvidence(Model):
+    dataset_sha256: Digest
+    case: DatasetCase
+    files: list["EvidenceFile"] = Field(max_length=5)
+
+
+class EvidenceFile(Model):
+    path: str
+    before: str | None
+    after: str | None
 
 
 class EvaluationPage(Model):

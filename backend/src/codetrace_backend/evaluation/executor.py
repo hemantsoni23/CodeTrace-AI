@@ -62,6 +62,8 @@ class EvaluationExecutor:
             timeout_seconds=job["options"]["timeout_seconds"],
             cancel=cancel,
             progress=lambda processed, total: self.store.progress(job["id"], processed, total),
+            model_options=job["options"] if job["options"]["provider"] == "local_model" else None,
+            case_ids=job["options"]["case_ids"],
         )
         report["id"] = job["id"]
         return report

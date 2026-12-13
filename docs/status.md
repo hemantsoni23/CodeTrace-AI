@@ -1,6 +1,28 @@
 # Current status
 
-**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1–7C.2 are implemented locally.** Saved-run comparison and finding filters are available in both clients as well as the API/CLI. **8A.1–8A.2 evaluation foundation and persistent jobs/API are implemented locally; 8A.3 dashboard/model evaluation is next.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint.
+**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1–7C.2 are implemented locally.** Saved-run comparison and finding filters are available in both clients as well as the API/CLI. **8A.1–8A.3 evaluation foundations, persistent jobs, dashboard/model controls and human judgments are implemented locally.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint.
+
+## Checkpoint 8A.3
+
+Backend **0.16.0/API 1/schema 9**, dashboard **0.10.0**, extension **0.9.0**. **57 HTTP operations/45 paths**. The global dashboard evaluation workspace runs without a registration: catalog/split/case selection, explicit provider/readiness/context controls, queue progress, paged/filtered history, pinned run/case selection, reports, source inspection, cancel/retry, export and confirmed deletion. Persistent CLI submission accepts local-model/context options and repeatable bundled `--case` selection; offline deterministic commands remain unchanged.
+
+Model runs use the production provider/output/context services. Related mode builds a disposable production index over only the case's tracked synthetic files. Reports retain actual observed model/digest/runtime/context/counters and stop later cases on observed identity drift. Automatic model quality counts/rates remain null. Separate per-case human decisions require every original finding once, one match per expected issue, explicit zero-finding confirmation and no remaining uncertainty before aggregate quality metrics appear. Original reports remain immutable. Schema 9 adds revision-checked current judgments/clear tombstones with evaluation deletion cascade and a private pre-upgrade backup. Source inspection refuses a changed bundle/hash or mismatched pinned labels.
+
+Verified locally on **13 December 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend | **266 tests passed** in 95.623 seconds, including **14 new model/subset/judgment tests**. Actual synthetic HTTP provider/context/index, no automatic quality credit, pending/uncertain/empty/duplicate decisions, issue assignment, stale/concurrent revisions, clear/deletion, invalid output, running cancellation, total deadline, identity drift, evidence pin/auth/CSRF, schema-8 backup and old-key/restart behavior exercised. |
+| Dashboard | **55 unit tests passed**; **13 Chromium browser flows passed** in 41.1 seconds. Added deterministic and explicit synthetic-model evaluation flows, export, history pins, source/judgments/clear and responsive checks. Existing review/index/provenance/comparison flows remain green. Desktop/390px screenshots inspected; no horizontal overflow. Selected case stays pinned after a judgment save. |
+| Existing clients/reader | **35 extension unit tests**, **1 actual-backend SDK integration** against 0.16.0, and **20 engine tests passed**. No new native evaluation UI or fresh native-host installation test is claimed. |
+| Build/contracts | Production TypeScript/Vite build, extension compile, generated contract check, Ruff and diff checks passed. Offline locked sync changed only the backend project version; no dependency added. |
+| Built artifact walkthrough | Wheel/sdist built offline. Extracted wheel loaded its own code outside the checkout; new modules/corpus/MIT bytes checked. Actual CLI all-case deterministic baseline and synthetic-model related single-case run, 0600 new-file export, explicit source read, human judgment, restart/persistence/deletion and unchanged project Git index passed. |
+| Real upgrade | Actual packaged 0.15.0 completed evaluation upgraded from schema 8 to packaged 0.16.0/schema 9 in a disposable directory. Original raw report JSON, request/key hashes and token stayed unchanged; same-key replay and historical metrics remained readable; private v8 backup checked. |
+| Documentation | README/API/setup/architecture/Mermaid/database/privacy/evaluation/stages, this status, the new walkthrough and decision 0017 updated. **50 Markdown files, 42 JSON examples, all 57 operations and 39 Mermaid diagrams** checked. |
+
+An existing retention browser test exposed an asynchronous assertion race: it read the count immediately after clicking prune confirmation and saw the prior 20 rows. It now waits for the confirmation dialog to close after the mutation completes, then checks one retained row. No product retention behavior, workflow runner or timeout changed. New evaluation tests use role-based exact select locators. An initial duplicate-finding fixture was deduplicated by the production validator; using distinct suggestion titles now exercises the intended double-credit rejection.
+
+All model runs in these checks used disposable synthetic loopback fixtures. No real Qwen benchmark, model-quality/independent-label claim, global Ollama/agent change, model download, active hook, hosted workflow run, commit or push. Project-local runtime remains absent. The corpus/hash and all-case deterministic outcome remain unchanged: 24 completed, 8 TP/1 FP/7 FN plus one unscored ambiguous warning, against draft labels. See the [8A.3 walkthrough](stage-8a-3.md). **Stop for owner testing/push before 8B evaluation comparison/hardening.**
 
 ## Checkpoint 8A.2
 

@@ -1,6 +1,6 @@
 # Evaluation protocol
 
-Checkpoint **8A.1** provides a deterministic offline evaluation foundation in backend **0.14.0**. It runs the production saved-change reader, PY001 analysis and evidence validation on a bundled synthetic corpus. 8A.2 adds persistent jobs/API using the same runner and scorer in backend 0.15.0. Dashboard evaluation, model/context comparisons and provenance evaluation follow later. This is a measured fixture baseline with draft labels, not an independent accuracy benchmark.
+Checkpoint **8A.1** provides a deterministic offline evaluation foundation in backend **0.14.0**. It runs the production saved-change reader, PY001 analysis and evidence validation on a bundled synthetic corpus. 8A.2 adds persistent jobs/API using the same runner and scorer in backend 0.15.0. 8A.3 adds dashboard evaluation, explicit model/context runs, bounded case subsets and human judgments in backend 0.16.0. Cross-run comparison and provenance evaluation follow later. This is a measured fixture baseline with draft labels, not an independent accuracy benchmark.
 
 ## Dataset and labelling
 
@@ -29,7 +29,7 @@ The scoring policy is **exact_rule_anchor_v1**, separate from saved-run candidat
 
 Issue anchors must exist in the labelled after snapshot. Removing a guard can introduce an issue at a surviving line without adding that line; such cases may have no changed after-side evidence and remain visible misses. Prediction location validity is stricter: the path must be in the collected snapshot, not skipped, the after range must exist, and it must intersect added after-side lines. This follows the current review evidence contract and is not semantic issue validation.
 
-This automated match is suitable for PY001's narrowly defined pattern. It is not a human judgment of arbitrary model suggestions. Future model evaluation needs explicit issue-level judgment and ambiguity handling before reporting general finding precision; matching prose or coordinates alone is insufficient.
+This automated match is suitable for PY001's narrowly defined pattern. It is not a human judgment of arbitrary model suggestions. Model evaluation uses explicit issue-level judgment and ambiguity handling before reporting general finding precision; matching prose or coordinates alone is insufficient.
 
 ## Metrics and execution states
 
@@ -76,7 +76,7 @@ Use the [8A.1 walkthrough](stage-8a-1.md). Reports contain dataset identity/hash
 
 Reports are stdout JSON, optionally written to a newly created private 0600 file with a 4 MiB bound. Existing files and final symlinks are refused. Exports are independent files, outside service history retention/backups. Before/after fixture source is intentionally public package data. Temporary repositories use fresh indexes without commits, with global/system Git configuration, hooks and external filters excluded from preparation/collection. Existing project source/index/config is never used as an evaluation workspace.
 
-8A.2 implements persistent evaluation datasets/jobs/runs through the shared service using this runner/scorer; see the [walkthrough](stage-8a-2.md). 8A.3 adds dashboard/model controls and appropriate judgment workflows; 8B covers comparisons and broader hardening. The existing saved-review comparison feature compares candidates and is not the dataset scorer.
+8A.2 implements persistent evaluation datasets/jobs/runs through the shared service using this runner/scorer; see the [walkthrough](stage-8a-2.md). 8A.3 implements dashboard/model controls and explicit judgment workflows; 8B covers comparisons and broader hardening. The existing saved-review comparison feature compares candidates and is not the dataset scorer.
 
 
 ## Persistent service runs
@@ -88,3 +88,18 @@ An execution result of completed maps to a completed job even with misses/false 
 Only progress and the final report are persisted, not a checkpoint for resuming individual cases. Previously running jobs become interrupted on restart, with no result; a new explicit retry starts the selected split again. Queued jobs verify the installed dataset/evaluator before execution and fail visibly if the pinned inputs are unavailable or changed. Retry retains the original dataset hash and captures the current installed evaluator; choosing a changed dataset requires a new explicit submission.
 
 `catalog` describes currently installed bundles, while each saved job returns its original dataset manifest. Report retrieval/metrics are historical and do not re-read source or run a model. Read responses and stored complete job/report payloads are bounded to 4 MiB. List pages omit full reports/case manifests. Reports live in the private service database and backups; review retention and repository deletion do not apply. Terminal evaluation deletion clears its key/report, nulls surviving retry-parent links, and collects an otherwise unreferenced manifest. Independent JSON exports/backups remain separate copies. See the [API reference](api.md).
+
+
+## Model runs and human judgment (8A.3)
+
+Persistent jobs accept explicit installed-model settings and diff_only/diff_ast/related context. Related mode uses production indexing/search/context selection in a separate disposable database over only the selected case's tracked synthetic files. No registered repository/index is used. The provider receives source context, not labels or expected explanations; source is never executed. A case records the observed model/digest/runtime, requested/effective context and available token/retry metadata. Observed model/runtime identity drift stops subsequent cases. All runtime/provider validation, deadlines, bounds and cancellation apply.
+
+`case_ids` (CLI repeated `--case`) restricts execution within the chosen split; empty means the whole split. The dashboard offers the whole split or one case. Dataset metadata still describes all 24 cases; report cases, completion and issue/clean denominators describe only the selected subset. Do not compare different subsets as though they used the same denominator or report a smoke test as full-corpus evaluation.
+
+For model runs, automatic TP/FP/FN/precision/recall/false-positive-per-clean metrics are null; every finding is initially unscored. Location validity, completion/failure, skips/no-checks and timing remain structural measurements. `exact_rule_anchor_v1` identifies the unchanged automatic evaluator; it does not establish a semantic LLM match.
+
+Separate policy **human_issue_assignment_v1** accepts one decision for every original finding in a completed, non-ambiguous model case: match a case-local expected issue, false positive against the labels, or uncertain. Each issue gets at most one credit; duplicates require another decision. A completed zero-finding case still requires an explicit judgment. Unmatched expected issues become misses. Ambiguous cases are excluded. Model quality metrics remain null until the evaluation completes and all eligible cases are judged without uncertainty. Failed/cancelled/incomplete runs retain all execution/denominator data but do not publish human quality metrics.
+
+When complete, TP=distinct matched issues, FP=explicit false positives, FN=selected known issues−TP. Precision=TP/(TP+FP), recall=TP/selected known issues, false positives per clean change=clean-case false positives/selected clean cases. Undefined denominators are null. Judgments are local decisions against draft labels, not independent ground truth. Plausible additional issues or disputed labels need separate audit; leave them uncertain rather than changing the fixture silently.
+
+Judgments replace per-case decisions using optimistic revisions; clearing retains a revision tombstone and makes the case pending. Original reports remain immutable. They survive restart and are exported together with current judgments. Explicit source inspection reads only the installed bundle matching the original dataset hash; older metadata/results remain readable if source changes. See the [8A.3 guide](stage-8a-3.md), [API contract](api.md) and [decision 0017](decisions/0017-model-evaluation-judgments.md).

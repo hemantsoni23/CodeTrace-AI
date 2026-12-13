@@ -5,6 +5,7 @@ import { Registration } from './Registration';
 import { ProvenancePanel } from './ProvenancePanel';
 import { IndexPanel } from './IndexPanel';
 import { ReviewWorkspace } from './ReviewWorkspace';
+import { EvaluationWorkspace } from './EvaluationWorkspace';
 import { reviewIdFromHash } from './reviews';
 
 const defaultApi = new ApiClient();
@@ -76,7 +77,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [removing, setRemoving] = useState(false);
-  const [tab, setTab] = useState<'changes' | 'reviews' | 'index' | 'provenance'>('changes');
+  const [tab, setTab] = useState<'changes' | 'reviews' | 'index' | 'provenance' | 'evaluations'>('changes');
   const [reviewDraft, setReviewDraft] = useState<ReviewCreate | null>(null);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const removal = useRef<HTMLDialogElement>(null);
@@ -134,7 +135,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
       <nav aria-label="Registered repositories">{repositories.map(repository => <button key={repository.id}
         className={`repository-button ${active?.id === repository.id ? 'selected' : ''}`} disabled={busy}
         aria-current={active?.id === repository.id ? 'true' : undefined}
-        onClick={() => void perform(async () => { const selected = await api.select(repository.id); window.history.replaceState(null, '', window.location.pathname); setReviewId(null); setReviewDraft(null); setActive(selected.repository); setRegistering(false); })}>
+        onClick={() => void perform(async () => { const selected = await api.select(repository.id); window.history.replaceState(null, '', window.location.pathname); setReviewId(null); setReviewDraft(null); setActive(selected.repository); setRegistering(false); if (tab === 'evaluations') setTab('changes'); })}>
         <span className="repo-avatar">{repository.name.slice(0, 1).toUpperCase()}</span><span><strong>{repository.name}</strong><small>{repository.root}</small></span>
       </button>)}</nav>
       {!repositories.length && !busy && <p className="empty">Register a trusted Git root to get started.</p>}
@@ -143,6 +144,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
         setRepositories(items => [...items, ...page.items]); setTotal(page.total);
       })}>Load more repositories</button>}
       <button className="quiet sync" disabled={busy} onClick={() => void perform(load)}>Refresh repositories</button>
+      <button aria-current={tab === 'evaluations' ? 'page' : undefined} disabled={busy} onClick={() => { setTab('evaluations'); setRegistering(false); }}>Evaluations</button>
       <div className="service-summary"><p className="eyebrow">Local service</p><p>{status ? `API ${status.api_version} · v${status.service_version}` : 'Checking…'}</p>
         <p className="muted">{status ? `Database ready · schema ${status.schema_version}` : 'Status unavailable'}</p>
         <p className="muted">Model selected per review</p>
@@ -153,7 +155,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
       {busy && <p role="status" className="operation-status">Updating repository workspace…</p>}
       {registering ? <Registration api={api} onError={onError} onCancel={() => setRegistering(false)} onRegistered={async repository => {
         window.history.replaceState(null, '', window.location.pathname); setReviewId(null); setReviewDraft(null); setActive(repository); setRegistering(false); await perform(load);
-      }} /> : active ? <>
+      }} /> : tab === 'evaluations' ? status?.capabilities.includes('evaluation_models') ? <EvaluationWorkspace api={api} onError={onError} /> : <p className="notice">Evaluation controls require backend 0.16.0 or later. Upgrade and restart the service.</p> : active ? <>
         <nav className="workspace-tabs" aria-label="Repository pages"><button aria-current={tab === 'changes' ? 'page' : undefined} onClick={() => setTab('changes')}>Changes</button>
           <button aria-current={tab === 'reviews' ? 'page' : undefined} onClick={() => setTab('reviews')}>Reviews</button>
           <button aria-current={tab === 'index' ? 'page' : undefined} onClick={() => setTab('index')}>Index</button><button aria-current={tab === 'provenance' ? 'page' : undefined} onClick={() => setTab('provenance')}>Provenance</button></nav>

@@ -9,13 +9,16 @@ from ..jobs_store import RETRYABLE, fingerprint
 from ..reviews import encoded_response
 from ..schemas import JobStatus
 from .datasets import DATASETS, Identifier, dataset_summary, load_dataset
+from .judgments import EvaluationJudgments
 from .schemas import (
     DatasetDetail,
     DatasetPage,
     EvaluationCreate,
     EvaluationDeletion,
+    EvaluationEvidence,
     EvaluationJob,
     EvaluationPage,
+    JudgmentCreate,
     Split,
 )
 
@@ -26,7 +29,14 @@ class EvaluationService:
 
     async def submit(self, payload, key, retry_of=None):
         options = payload.model_dump(mode="json")
-        request_hash = fingerprint(dict(request=options, retry_of=retry_of))
+        identity = dict(options)
+        if not identity["case_ids"]:
+            identity.pop("case_ids")
+        if identity["local_model"] is None:
+            identity.pop("local_model")
+        if identity["context"] == {"mode": "diff_only", "max_related_files": 3}:
+            identity.pop("context")
+        request_hash = fingerprint(dict(request=identity, retry_of=retry_of))
         replay = await asyncio.to_thread(self.store.replay, key, request_hash)
         if replay:
             return replay
@@ -44,6 +54,17 @@ class EvaluationService:
                 409,
             )
         manifest = dataset_summary(dataset, digest, include_cases=True)
+        available = {
+            case["id"]
+            for case in manifest["cases"]
+            if payload.split == "all" or case["split"] == payload.split
+        }
+        if not set(payload.case_ids) <= available:
+            raise ServiceError(
+                "EVALUATION_CASES_INVALID",
+                "Choose installed case IDs within the requested split.",
+                422,
+            )
         job = await asyncio.to_thread(
             self.store.create, options, manifest, key, request_hash, retry_of
         )
@@ -74,6 +95,7 @@ class EvaluationService:
 
 def evaluation_router(service, authenticate, authenticate_write):
     router = APIRouter(prefix="/api/v1", tags=["evaluations"])
+    judgments = EvaluationJudgments(service.store)
     Key = Annotated[
         str | None,
         Header(alias="Idempotency-Key", min_length=8, max_length=128, pattern="^[A-Za-z0-9_-]+$"),
@@ -138,6 +160,49 @@ def evaluation_router(service, authenticate, authenticate_write):
     async def detail(evaluation_id: UUID):
         return encoded_response(
             await asyncio.to_thread(service.store.get, str(evaluation_id)), EvaluationJob
+        )
+
+    @router.get(
+        "/evaluations/{evaluation_id}/cases/{case_id}/evidence",
+        response_model=EvaluationEvidence,
+        dependencies=[Depends(authenticate)],
+    )
+    async def evidence(evaluation_id: UUID, case_id: Identifier):
+        return encoded_response(
+            await asyncio.to_thread(judgments.evidence, str(evaluation_id), case_id),
+            EvaluationEvidence,
+        )
+
+    @router.put(
+        "/evaluations/{evaluation_id}/cases/{case_id}/judgment",
+        response_model=EvaluationJob,
+        dependencies=[Depends(authenticate_write)],
+    )
+    async def judge(evaluation_id: UUID, case_id: Identifier, payload: JudgmentCreate):
+        return encoded_response(
+            await asyncio.to_thread(
+                judgments.save,
+                str(evaluation_id),
+                case_id,
+                payload.expected_revision,
+                payload.model_dump(mode="json")["decisions"],
+            ),
+            EvaluationJob,
+        )
+
+    @router.delete(
+        "/evaluations/{evaluation_id}/cases/{case_id}/judgment",
+        response_model=EvaluationJob,
+        dependencies=[Depends(authenticate_write)],
+    )
+    async def clear_judgment(
+        evaluation_id: UUID, case_id: Identifier, expected_revision: int = Query(ge=0)
+    ):
+        return encoded_response(
+            await asyncio.to_thread(
+                judgments.save, str(evaluation_id), case_id, expected_revision, None
+            ),
+            EvaluationJob,
         )
 
     @router.post(

@@ -23,7 +23,26 @@ def add_actions(actions, common):
     start.add_argument("--split", choices=("development", "held_out", "all"), default="development")
     start.add_argument("--timeout", type=int, default=60, metavar="SECONDS")
     start.add_argument("--expected-sha256")
+    start.add_argument(
+        "--case",
+        action="append",
+        dest="case_ids",
+        default=[],
+        help="Select a bundled case within the split; repeat to select several",
+    )
     start.add_argument("--idempotency-key")
+    start.add_argument(
+        "--provider", choices=("deterministic", "local_model"), default="deterministic"
+    )
+    start.add_argument("--runtime-url", default="http://127.0.0.1:11434")
+    start.add_argument("--model")
+    start.add_argument("--confirm-local-only", action="store_true")
+    start.add_argument("--model-timeout", type=int, default=90)
+    start.add_argument("--max-context-bytes", type=int, default=8192)
+    start.add_argument(
+        "--context-mode", choices=("diff_only", "diff_ast", "related"), default="diff_only"
+    )
+    start.add_argument("--max-related-files", type=int, default=3)
     listing = actions.add_parser("list", parents=[common], help="List persisted evaluation jobs")
     listing.add_argument("--dataset-id")
     listing.add_argument("--split", choices=("development", "held_out", "all"))
@@ -80,16 +99,58 @@ def execute(client, args):
             + ("/" + quote(args.dataset_id, safe="") if args.dataset_id else ""),
         )
     if action == "start":
+        if args.provider == "local_model" and "evaluation_models" not in status.get(
+            "capabilities", []
+        ):
+            raise ServiceError(
+                "EVALUATION_UNSUPPORTED", "Model evaluations require backend 0.16.0 or later.", 409
+            )
+        from pydantic import ValidationError
+
+        from .schemas import EvaluationCreate
+
+        try:
+            payload = EvaluationCreate.model_validate(
+                {
+                    "dataset_id": args.dataset_id,
+                    "split": args.split,
+                    "timeout_seconds": args.timeout,
+                    "expected_sha256": args.expected_sha256,
+                    "case_ids": args.case_ids,
+                    "provider": args.provider,
+                    "context": {
+                        "mode": args.context_mode,
+                        "max_related_files": args.max_related_files,
+                    },
+                    "local_model": {
+                        "runtime_url": args.runtime_url,
+                        "model": args.model,
+                        "local_only": args.confirm_local_only,
+                        "timeout_seconds": args.model_timeout,
+                        "max_context_bytes": args.max_context_bytes,
+                    }
+                    if args.provider == "local_model"
+                    else None,
+                }
+            ).model_dump(mode="json")
+            if args.provider == "deterministic" and (
+                args.model
+                or args.confirm_local_only
+                or args.runtime_url != "http://127.0.0.1:11434"
+                or args.model_timeout != 90
+                or args.max_context_bytes != 8192
+            ):
+                raise ValueError("Choose the local_model provider to use model settings")
+        except (ValidationError, ValueError) as error:
+            raise ServiceError(
+                "EVALUATION_OPTIONS_INVALID",
+                "Use explicit local-model settings and --confirm-local-only, or deterministic defaults; inspect evaluations start --help.",
+            ) from error
         return request(
             "POST",
             "/evaluations",
             idempotency_key=args.idempotency_key or str(uuid4()),
-            payload={
-                "dataset_id": args.dataset_id,
-                "split": args.split,
-                "timeout_seconds": args.timeout,
-                "expected_sha256": args.expected_sha256,
-            },
+            payload=payload,
         )
     if action == "list":
         query = {

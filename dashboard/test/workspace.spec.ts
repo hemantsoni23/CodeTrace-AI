@@ -30,6 +30,13 @@ test.beforeEach(async ({ request }) => {
   for (const repository of (await page.json()).items) {
     expect((await request.delete(`/api/v1/repositories/${repository.id}`, { headers })).ok()).toBe(true);
   }
+  const evaluations = await request.get('/api/v1/evaluations?limit=50', { headers });
+  expect(evaluations.ok()).toBe(true);
+  for (const job of (await evaluations.json()).items) {
+    await request.post(`/api/v1/evaluations/${job.id}/cancel`, { headers });
+    await expect.poll(async () => (await (await request.get(`/api/v1/evaluations/${job.id}`, { headers })).json()).status, { timeout: 15_000 }).not.toMatch(/^(queued|running)$/);
+    expect((await request.delete(`/api/v1/evaluations/${job.id}`, { headers })).ok()).toBe(true);
+  }
 });
 
 test('session, trusted registration, scopes, safe source, stale refresh, switching and removal', async ({ page }) => {
@@ -275,6 +282,7 @@ test('history pagination, explicit feedback, deletion confirmation and global re
   await page.screenshot({ path: 'test-results/history-mobile.png', fullPage: true });
   await page.getByRole('button', { name: 'Prune using saved policy' }).click();
   await page.getByRole('button', { name: 'Confirm history action' }).click();
+  await expect(page.getByRole('dialog')).not.toBeVisible();
   expect((await (await request.get('/api/v1/jobs', { headers })).json()).total).toBe(1);
   expect(await readFile(path.join(fixture.first, 'sample.py'), 'utf8')).toContain('except:');
   await request.put('/api/v1/history/retention', { headers, data: { max_age_days: null, max_terminal_jobs: null } });
@@ -487,4 +495,86 @@ test('adapter assessment and supplied hook examples keep capture disabled and so
   expect((await (await request.get(`/api/v1/repositories/${repo.id}/provenance/labels`, { headers })).json()).total).toBe(0);
   expect((await (await request.get('/api/v1/jobs', { headers })).json()).total).toBe(0);
   expect(await readFile(path.join(fixture.second, 'sample.py'), 'utf8')).toBe('value = "<img src=x onerror=alert(1)>"\n');
+});
+
+test('global deterministic evaluation, pinned history, private report export and explicit deletion', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: 'Evaluations', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Evaluate review behavior' })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Evaluation split', exact: true }).selectOption('all');
+  await page.getByRole('button', { name: 'Start deterministic evaluation' }).click();
+  const detail = page.getByLabel('Evaluation detail', { exact: true });
+  await expect(detail).toContainText('completed · 24/24 cases attempted', { timeout: 30_000 });
+  await expect(detail).toContainText('8 / 1 / 7');
+  await page.getByRole('button', { name: 'Inspect original synthetic source' }).click();
+  await expect(page.getByLabel('Synthetic case evidence')).toContainText('except:');
+  await page.getByLabel('Evaluation split filter').selectOption('held_out');
+  await expect(page.getByLabel('Evaluation history')).toContainText('No evaluations match these filters.');
+  await expect(detail).toContainText('8 / 1 / 7');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export evaluation JSON' }).click();
+  const file = await download; const destination = `test-results/${file.suggestedFilename()}`;
+  await file.saveAs(destination);
+  const exported = JSON.parse(await readFile(destination, 'utf8'));
+  expect(exported.result.metrics.known_issues).toBe(15);
+  expect(exported.result.configuration.provider).toBe('deterministic');
+  expect(JSON.stringify(exported)).not.toContain('"before":');
+  await page.getByRole('button', { name: 'Delete evaluation', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep evaluation' }).click();
+  await expect(detail).toBeVisible();
+  await page.getByRole('button', { name: 'Delete evaluation', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm evaluation deletion' }).click();
+  await expect(detail).toHaveCount(0);
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+});
+
+test('explicit model evaluation records context and requires source inspection and human decisions', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const fixture = JSON.parse(await readFile('test-results/workspace.json', 'utf8'));
+  await signIn(page);
+  await page.getByRole('button', { name: 'Evaluations', exact: true }).click();
+  await page.getByLabel('Evaluation provider').selectOption('local_model');
+  const start = page.getByRole('button', { name: 'Start local-model evaluation' });
+  await expect(start).toBeDisabled();
+  await page.getByLabel('Local runtime origin').fill(fixture.evaluation_runtime);
+  await page.getByRole('checkbox', { name: 'I configured and trust this runtime with cloud features disabled.' }).check();
+  await page.getByRole('button', { name: 'List installed local models' }).click();
+  await page.getByRole('combobox', { name: 'Installed model', exact: true }).selectOption(fixture.model_tag);
+  await page.getByRole('button', { name: 'Check selected model' }).click();
+  await page.getByLabel('Evaluation context mode').selectOption('related');
+  await expect(start).toBeEnabled(); await start.click();
+  const detail = page.getByLabel('Evaluation detail', { exact: true });
+  await expect(detail).toContainText('completed · 16/16 cases attempted', { timeout: 45_000 });
+  await expect(detail).toContainText('0/14 eligible cases judged');
+  await expect(detail.getByRole('heading', { name: '<img src=x onerror=alert(1)>' })).toBeVisible();
+  await expect(page.locator('img')).toHaveCount(0);
+  const save = page.getByRole('button', { name: 'Save case judgment' });
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', { name: 'Inspect original synthetic source' }).click();
+  await expect(page.getByLabel('Synthetic case evidence')).toContainText('except:');
+  await page.getByLabel(/Judgment for /).selectOption('uncertain');
+  await save.click();
+  await expect(detail).toContainText('1/14 eligible cases judged');
+  await expect(detail).toContainText('1 uncertain findings');
+  await page.getByRole('button', { name: 'Clear case judgment' }).click();
+  await expect(detail).toContainText('0/14 eligible cases judged');
+  await page.getByRole('combobox', { name: 'Evaluation case', exact: true }).selectOption('typed-handler');
+  await page.getByRole('button', { name: 'Inspect original synthetic source' }).click();
+  await expect(page.getByLabel('Synthetic case evidence')).toBeVisible();
+  await save.click();
+  await expect(detail).toContainText('1/14 eligible cases judged');
+  await expect(detail).toContainText('Quality metrics stay blank');
+  await expect(page.getByRole('combobox', { name: 'Evaluation case', exact: true })).toHaveValue('typed-handler');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: 'test-results/evaluation-mobile.png', fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({ path: 'test-results/evaluation-desktop.png', fullPage: true });
+  const id = (await detail.innerText()).match(/Evaluation ID: ([0-9a-f-]{36})/)![1];
+  const response = await request.get(`/api/v1/evaluations/${id}`, { headers: { Authorization: `Bearer ${'e'.repeat(43)}` } });
+  const job = await response.json();
+  expect(job.result.configuration.context_mode).toBe('related');
+  expect(job.result.metrics.precision).toBeNull();
+  expect(job.result.cases.some((value: {reviewer?: {context_selection?: {effective: string}}}) => value.reviewer?.context_selection?.effective === 'related')).toBe(true);
+  expect(job.judgment_summary.precision).toBeNull();
 });

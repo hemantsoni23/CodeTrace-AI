@@ -385,3 +385,29 @@ sequenceDiagram
 Queued evaluations survive restart; formerly running work becomes interrupted (or cancelled when already requested). Graceful shutdown interrupts active work and preserves the queue. Explicit retry retains the dataset hash, creates a new ID and records its parent. Cancellation wins over a late successful commit. Timeout/case-failure reports retain partial outcomes and misses; invalid or oversized reports are discarded. The response budget includes pinned metadata and the report, so a completed result can be retrieved within the 4 MiB bound.
 
 Finished evaluation deletion removes the report/key, nulls child retry links and removes an unreferenced manifest. Evaluation state is independent of repository cascades and review retention. The CLI keeps offline run/dataset commands and adds authenticated service commands without launching a backend implicitly. Public API schemas are regenerated into the shared TypeScript contract; no new dashboard/native evaluation UI is added in this checkpoint. See [decision 0016](decisions/0016-persistent-evaluations.md) and the [8A.2 guide](stage-8a-2.md).
+
+## Dashboard/model evaluation and human decisions (8A.3)
+
+The global Evaluations workspace uses the same session/CSRF API without repository registration. Catalog/history/detail reads are cancellable; selected evaluation and case pins survive history changes and judgment refresh. Mutations are explicit; a lost submission response reuses its request key only when retried with the same configuration. Local-model readiness controls are shared with review controls. Report/source/model text is rendered escaped, and source evidence loads separately from retained results.
+
+```mermaid
+flowchart TD
+    UI["Dashboard or model-configured CLI"] --> API["EvaluationService: options and dataset pin"]
+    API --> Worker["Shared single worker and durable FIFO"]
+    Worker --> Runner["Synthetic per-case workspace"]
+    Runner --> PY001["Deterministic exact proxy"]
+    Runner --> Selector["Production context selector"]
+    Selector --> Index["Disposable index for related mode"]
+    Selector --> Provider["Explicit LocalModelProvider"]
+    Provider --> Runtime["Loopback installed-model runtime"]
+    PY001 --> Report["Immutable report in evaluation_jobs"]
+    Provider --> Report
+    Report --> Read["Hash-pinned synthetic source inspection"]
+    Read --> Human["Revision-checked case decisions"]
+    Human --> Judgments[("evaluation_judgments")]
+    Judgments --> Quality["Human metrics only when all eligible cases are decided"]
+```
+
+The model runner calls the production provider, output validator and context selector. Related mode builds/indexes only tracked files in that synthetic case through production IndexBuilder/IndexStore/ReviewContext in a disposable database; it does not touch registered repositories or the persistent index queue. Raw source is never executed or retained in reports. Requested/effective context and observed model/digest/runtime metadata are recorded per case; identity drift stops later cases. Case subsets are pinned in options/configuration, with selected denominators separate from whole-corpus metadata.
+
+Model automatic quality counts/rates stay null. Separate human issue assignments require every original finding once, one credit per expected issue, explicit inspection/confirmation of empty cases and no unresolved uncertainty before publishing quality rates. Ambiguous cases remain excluded; failed/unfinished runs cannot yield judged quality metrics. Judgments never alter the original report. Schema 9 adds revision-checked current decisions with clear tombstones and evaluation deletion cascade; source inspection reads only a matching installed asset. See [decision 0017](decisions/0017-model-evaluation-judgments.md).

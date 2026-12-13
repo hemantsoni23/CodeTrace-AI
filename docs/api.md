@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **8A.2**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 54 API operations, including persistent evaluations, history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **8A.3**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 57 API operations, including persistent evaluations, history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **8A.2**
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.15.0` |
+| Service version | `0.16.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -97,6 +97,9 @@ All paths below are relative to `http://127.0.0.1:8765` unless the port is overr
 | POST | `/api/v1/evaluations/{evaluation_id}/cancel` | 200 | Request durable cooperative cancellation. |
 | POST | `/api/v1/evaluations/{evaluation_id}/retry` | 202 | Create a linked evaluation against the same dataset hash. |
 | DELETE | `/api/v1/evaluations/{evaluation_id}` | 200 | Delete a terminal evaluation and collect an unused manifest. |
+| GET | `/api/v1/evaluations/{evaluation_id}/cases/{case_id}/evidence` | 200 | Explicitly inspect the exact installed synthetic source. |
+| PUT | `/api/v1/evaluations/{evaluation_id}/cases/{case_id}/judgment` | 200 | Replace one case judgment with revision checking. |
+| DELETE | `/api/v1/evaluations/{evaluation_id}/cases/{case_id}/judgment` | 200 | Clear a judgment with revision checking. |
 | GET | `/api/v1/jobs` | 200 | Paginated job metadata, optionally filtered. |
 | DELETE | `/api/v1/jobs` | 200 | Clear finished history globally or for one repository. |
 | DELETE | `/api/v1/jobs/{job_id}` | 200 | Delete one finished review and dependent data. |
@@ -148,7 +151,7 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.15.0",
+  "service_version": "0.16.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
   "capabilities": ["comparison", "adapter_inspection", "provenance", "context", "search", "indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
@@ -1316,7 +1319,7 @@ The example request file must contain the `{event: ...}` wrapper. CLI `provenanc
 
 ## Standalone Codex validation lab (7B.2 preparation)
 
-Backend package **0.12.0** introduced `codetrace-codex-lab`. This is an offline experimental CLI, with **no HTTP address, service token, database migration or new API operation**. The current API has **54 operations/43 paths** including persistent evaluations; its adapter assessment still reports capture unsupported/disabled. The lab does not ingest events into the backend or enable production attribution.
+Backend package **0.12.0** introduced `codetrace-codex-lab`. This is an offline experimental CLI, with **no HTTP address, service token, database migration or new API operation**. The current API has **57 operations/45 paths** including persistent evaluations; its adapter assessment still reports capture unsupported/disabled. The lab does not ingest events into the backend or enable production attribution.
 
 | Command | Input | Output / failure behavior |
 | --- | --- | --- |
@@ -1445,7 +1448,7 @@ Precision/recall are draft-label exact rule/anchor proxies, not human-validated 
 
 ## Persistent evaluation jobs (8A.2)
 
-Backend **0.15.0/API 1/schema 8** adds **8 operations**, bringing the API to **54 operations/43 paths**. Evaluations use named bundled synthetic datasets and the existing deterministic runner/scorer. No repository registration, model, custom dataset path or source upload is required or accepted. Schema 8 stores original source-free manifests and job/report metadata; schema-7 upgrade creates a private backup.
+Backend **0.15.0/API 1/schema 8** adds **8 operations**, bringing the API to **54 operations/43 paths**. Evaluations use named bundled synthetic datasets and the existing deterministic runner/scorer. Deterministic execution requires no repository registration or model. Custom dataset paths and source uploads are not accepted. Explicit model options are supported from 8A.3 below. Schema 8 stores original source-free manifests and job/report metadata; schema-7 upgrade creates a private backup.
 
 All operations require bearer authentication or the existing browser-session read/write guards. Cookie writes need exact Origin plus CSRF; reads need the existing Origin/session proof. Common safe error envelopes, request IDs, no-store and body bounds apply. There is no automatic mutation retry. Idempotency keys are scoped to evaluation submission/retry, stored hashed, and never included in results.
 
@@ -1479,7 +1482,8 @@ Returns **200** the summary plus `cases`: ID/split/title/label/rationale/tags, e
 | --- | --- |
 | `dataset_id` | Required bundled ID, with the identifier pattern above. No filesystem path/import. |
 | `split` | `development` default, `held_out` or `all`; an empty split is rejected. |
-| `provider` | Only `deterministic`, also the default. Model parameters and unknown fields return 422. |
+| `provider` | `deterministic` default, or `local_model` with explicit options; see the 8A.3 model contract below. Unknown fields return 422. |
+| `local_model`, `context`, `case_ids` | Optional model/context configuration and selected bundled case IDs; defaults null/diff-only/entire split. See 8A.3 below. |
 | `timeout_seconds` | Strict integer 1–300, default 60. Cooperative execution deadline; it excludes queue waiting. Existing bounded Git/AST work can finish before observing cancellation/deadline. |
 | `expected_sha256` | Optional null or lowercase 64-character SHA-256 from catalog/detail. A mismatch returns 409 before enqueue. |
 
@@ -1498,8 +1502,9 @@ Every detail response has:
 | `created_at`, `started_at`, `finished_at` | Timezone-aware lifecycle timestamps; start/finish may be null. |
 | `error_code`, `error_message` | Safe terminal diagnostics, otherwise null. |
 | `result` | Null until a report is retained, or the typed evaluation report described below. |
+| `judgments`, `judgment_summary` | Revision-checked human decisions (including clear tombstones) and model quality summary; detail only. See 8A.3 below. |
 
-The report contains format/id/execution status/timestamps/duration, original dataset summary, split/configuration/environment, matching policy/metric basis/limitations, aggregate metrics, explicit unevaluated provenance and per-case statuses/checks/skips/findings/scores/matches/misses. See [metric definitions](evaluation.md). Dataset metadata describes the whole corpus; metrics and outcomes describe the selected split. Findings/labels are public synthetic metadata, with no raw source/diff/prompt/private root/token stored. All report fields are defined in authenticated OpenAPI and the generated shared contract.
+The report contains format/id/execution status/timestamps/duration, original dataset summary, split/configuration/environment, matching policy/metric basis/limitations, aggregate metrics, explicit unevaluated provenance and per-case statuses/checks/skips/findings/scores/matches/misses. See [metric definitions](evaluation.md). Dataset metadata describes the whole corpus; metrics and outcomes describe the selected split. Labels refer to public synthetic source; model finding text can quote source. Raw source/diff/prompt/private root/token are not stored. All report fields are defined in authenticated OpenAPI and the generated shared contract.
 
 ### GET /api/v1/evaluations
 
@@ -1512,7 +1517,7 @@ The report contains format/id/execution status/timestamps/duration, original dat
 | `status` | Optional queued/running/completed/failed/cancelled/interrupted. |
 | `split` | Optional submitted selection: development/held_out/all. |
 
-Returns **200** `{items, total, limit, offset}`, newest creation/UUID first. Summaries have the detail fields except `result`; `dataset` omits the per-case manifest. The SQL projection omits result JSON. Filters narrow this listing only, not deletion or report denominators. Unknown valid filter values return empty pages when no record matches; malformed/enumeration values return 422.
+Returns **200** `{items, total, limit, offset}`, newest creation/UUID first. Summaries omit `result`, `judgments` and `judgment_summary`; `dataset` omits the per-case manifest. The SQL projection omits result JSON. Filters narrow this listing only, not deletion or report denominators. Unknown valid filter values return empty pages when no record matches; malformed/enumeration values return 422.
 
 ### GET /api/v1/evaluations/{evaluation_id}
 
@@ -1571,3 +1576,87 @@ backend/.venv/bin/codetrace-server evaluations list --status completed --split a
 ```
 
 Service commands use normal discovery/authentication and reject a backend lacking the evaluations capability. `show`/`wait --output NEWPATH` creates a private exclusive 0600 JSON export containing the job and nested result. Existing output destinations are refused. `wait` exits 0 only for completed, 2 for unsuccessful terminal jobs; waiting timeout is an error without cancelling backend work. `cancel UUID`, `retry UUID [--idempotency-key KEY]`, and `delete UUID --yes` expose the lifecycle above. Offline `datasets`, `dataset` and `run` remain direct Python commands without service options. Dashboard/model evaluation controls follow in 8A.3. See the [8A.2 walkthrough](stage-8a-2.md).
+
+## Model evaluations and human judgments (8A.3)
+
+Backend **0.16.0 / API 1 / schema 9** adds three operations (**57 operations / 45 paths**) and extends persistent evaluation submission/results. Capability `evaluation_models` identifies model/subset/judgment support; `evaluations` still identifies the original durable API. Dashboard 0.10.0 requires the newer capability for its evaluation workspace. Offline `evaluations run` retains its deterministic contract.
+
+### Extended POST /api/v1/evaluations
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations`. Same write authentication, 64 KiB body and optional Idempotency-Key as above. Example one-case model run:
+
+```json
+{
+  "dataset_id": "python-review-v1",
+  "split": "development",
+  "case_ids": ["outside-diff-contract"],
+  "provider": "local_model",
+  "local_model": {
+    "runtime_url": "http://127.0.0.1:11434",
+    "local_only": true,
+    "model": "qwen2.5-coder:7b",
+    "timeout_seconds": 90,
+    "max_context_bytes": 8192
+  },
+  "context": {"mode": "related", "max_related_files": 3},
+  "timeout_seconds": 120,
+  "expected_sha256": null
+}
+```
+
+| Field | Contract |
+| --- | --- |
+| `case_ids` | Default empty list means the entire requested split. At most 100 unique bundled case identifiers, sorted in normalized options. Unknown IDs or IDs outside the split return 422 EVALUATION_CASES_INVALID; duplicates fail validation. Execution retains dataset order. Dataset metadata describes the whole bundle; report cases/metrics/total_cases describe the subset. |
+| `provider` / `local_model` | deterministic requires null model options; local_model requires explicit options. Deterministic context must remain the default. No fallback, model download or implicit selection. |
+| `local_model.runtime_url` | Exact `http://127.0.0.1:PORT`, port 1024–65535, default 11434. No hostname/redirect/credentials/remote origin. |
+| `local_model.local_only` | Required literal true, explicitly confirming caller-configured/trusted runtime with cloud features disabled. Metadata inspection is not process/network attestation. |
+| `local_model.model` | Required exact installed tag, 1–128 permitted model-name characters; runtime readiness accepts only supported installed GGUF metadata. |
+| `local_model.timeout_seconds` | Strict integer 5–120, default 90, per-case provider deadline including readiness and up to one invalid-output correction retry. |
+| `local_model.max_context_bytes` | Strict integer 1024–16384, default 8192, shared serialized source-context budget. |
+| `context.mode` / `max_related_files` | diff_only default, diff_ast or related; maximum strict integer 1–5, default 3. Related mode builds only this case's disposable production index. Requested/effective mode may differ. |
+| outer `timeout_seconds` | Strict integer 1–300, default 60, for the entire evaluation after queue waiting. Also bounds model awaits; synchronous bounded preparation observes it cooperatively. |
+
+Returns the same **202 EvaluationJob**. Model options, context and nonempty subsets participate in request identity. Default new fields preserve deterministic 0.15.0 key identity. Retry keeps the original subset/model/context/hash and requires readiness again during execution. No readiness check at enqueue reserves or freezes a runtime/model process.
+
+Model reports retain `configuration.local_model`, `context`, `case_ids`, rule LLM001 and context_mode. Each completed case's nullable `reviewer` contains model/tag/digest, runtime_version, context_selection, attempts and available prompt/completion token counts. Context metadata has actual byte counts, hashes/ranges/reasons, requested/effective mode, omissions and optional disposable generation IDs; these IDs are historical metadata, not live service index handles. No model prompt/raw response is retained. Finding prose may quote synthetic source.
+
+Automatic model `true_positives`, `false_positives`, `false_negatives`, `precision`, `recall` and false_positives_per_clean_change are **null**, including per-case quality counts. Location validity, case/issue/clean/ambiguity denominators, completion/failure, skips/no-checks and latency remain structural measurements. `matching_policy=exact_rule_anchor_v1` remains the automatic evaluator identity; it does not match LLM001 to issues. Human scoring uses its separate policy below. `EVALUATION_MODEL_CHANGED` stops later cases after observed digest/runtime drift, with completed-with-errors/failed lifecycle. Invalid output, runtime errors and timeouts appear as safe per-case codes; no partial findings survive failed cases.
+
+### GET /api/v1/evaluations/{evaluation_id}/cases/{case_id}/evidence
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations/<UUID>/cases/new-bare-handler/evidence`. **Body/query:** none. **Authentication:** bearer or the existing same-origin session/read proof.
+
+Returns **200 EvaluationEvidence**: `{dataset_sha256, case, files}`. `case` is the original source-free case metadata; `files` has at most five `{path, before, after}` pairs, either side nullable. These are installed synthetic fixture sources, bounded by the existing 64 KiB-per-side and 1 MiB-bundle limits. Only a case with a retained outcome in this selected evaluation can be inspected. The installed bundle must match the original job hash; no arbitrary path or registered repository is read. The source is not written into evaluation history. Render it as untrusted text.
+
+Errors: **404 EVALUATION_NOT_FOUND**; **409 EVALUATION_CASE_UNAVAILABLE** when no retained selected outcome exists; **409 EVALUATION_DATASET_CHANGED** for a changed hash (or dataset loader errors if the original bundle is unavailable); **409 EVALUATION_UNAVAILABLE** for corrupt saved state; 422 malformed UUID/identifier. Historical metadata/reports stay readable when source is unavailable.
+
+### PUT /api/v1/evaluations/{evaluation_id}/cases/{case_id}/judgment
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations/<UUID>/cases/new-bare-handler/judgment`. **Query:** none. **Authentication:** bearer or same-origin browser session plus CSRF. **JSON body:**
+
+```json
+{
+  "expected_revision": 0,
+  "decisions": [
+    {
+      "finding_id": "11111111-1111-4111-8111-111111111111",
+      "verdict": "match",
+      "issue_id": "swallowed-error"
+    }
+  ]
+}
+```
+
+Use actual original finding/issue IDs from the retained job. `expected_revision` is a strict integer >=0: 0 for a never-saved case, otherwise its current revision. `decisions` contains at most 100 entries, exactly one per original finding ID, with no duplicates or missing/extra IDs. Verdict is `match`, `false_positive` or `uncertain`. Only match requires a nonnull case-local expected issue ID; all others require null/omission. Assign each issue at most once; duplicate suggestions require separate false-positive or uncertain decisions. An empty list explicitly judges a case with zero findings. No free-text, label modification or automatic issue matching is accepted.
+
+Only non-ambiguous cases in **completed local_model evaluations**, with completed outcomes, are judgeable. Returns **200 EvaluationJob** containing the immutable original report and current `judgments` plus `judgment_summary`. Saving replaces this case's decisions atomically, increments revision and sets updated_at. Identical content with an old revision still conflicts; after an ambiguous response, read the job before another save. There is no Idempotency-Key or automatic mutation retry for judgments.
+
+`judgments` entries are `{case_id, revision, decisions, updated_at}`. A cleared revision has `decisions:null`. `judgment_summary` is null for deterministic/no-report jobs. For model reports it has policy `human_issue_assignment_v1`, eligible_cases, judged_cases, pending_cases, uncertain_findings, complete and selected known_issues. Quality counts/rates remain null until the evaluation is completed, every selected non-ambiguous case has a judgment and no decision is uncertain. Then TP is distinct assigned issues, FP is explicitly marked findings, FN is all selected known issues minus TP; precision=TP/(TP+FP), recall=TP/known_issues, false_positives_per_clean_change=clean-case FP/selected clean cases. Zero denominators remain null. Ambiguous cases are excluded. These are local judgments against draft labels, not independently reviewed ground truth.
+
+Errors: **409 EVALUATION_NOT_JUDGEABLE** for unsupported lifecycle/provider/ambiguous cases; **409 EVALUATION_JUDGMENT_CONFLICT** for a changed revision; **422 EVALUATION_JUDGMENT_INVALID** for mismatched finding/issue assignments; **413 EVALUATION_REPORT_TOO_LARGE** if the full saved detail plus judgments would exceed 4 MiB. Missing evaluation is 404; unavailable selected outcome/corrupt state is 409; malformed fields/extra keys are 422. Existing 401/403 Origin/CSRF, request-body and safe storage errors apply. Conflicts require a fresh read before reapplying a decision.
+
+### DELETE /api/v1/evaluations/{evaluation_id}/cases/{case_id}/judgment
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations/<UUID>/cases/new-bare-handler/judgment?expected_revision=1`. **Body:** none. Required query `expected_revision` integer >=0. **Authentication:** same write policy as PUT.
+
+Returns **200 EvaluationJob**, clears this case from quality scoring, increments its revision and retains a null-decision tombstone to prevent stale edit replay. The report is unchanged; pending counts increase and quality rates become null as needed. This is not a full judgment edit history. It has the same judgeability/revision/existence/size/auth errors as PUT. Full evaluation deletion cascades its judgments/tombstones. Backups and independent exports can retain prior decisions.

@@ -187,6 +187,17 @@ MIGRATIONS = (
             "CREATE INDEX evaluation_jobs_dataset ON evaluation_jobs(dataset_sha256,created_at,id)",
         ),
     ),
+    Migration(
+        9,
+        (
+            """CREATE TABLE evaluation_judgments (
+                evaluation_id TEXT NOT NULL REFERENCES evaluation_jobs(id) ON DELETE CASCADE,
+                case_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>=1),
+                decisions_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+                PRIMARY KEY(evaluation_id,case_id)
+            )""",
+        ),
+    ),
 )
 
 
@@ -350,6 +361,10 @@ class Database:
                     ).fetchone()
                     connection.execute(
                         "SELECT status,options_json,result_json FROM evaluation_jobs LIMIT 1"
+                    ).fetchone()
+                if MIGRATIONS[-1].version >= 9:
+                    connection.execute(
+                        "SELECT revision,decisions_json FROM evaluation_judgments LIMIT 1"
                     ).fetchone()
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ServiceError(

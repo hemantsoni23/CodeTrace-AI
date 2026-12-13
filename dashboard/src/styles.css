@@ -253,3 +253,14 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .comparison-group { border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-block: 1rem; }
 .comparison-finding { border-top: 1px solid var(--border); margin-top: .75rem; }
 @media (max-width: 700px) { .comparison-inputs { grid-template-columns: 1fr; } }
+
+.evaluation-workspace { min-width: 0; }
+.evaluation-workspace .footnote, .evaluation-history small { overflow-wrap: anywhere; }
+.evaluation-history { list-style: none; padding: 0; display: grid; gap: .5rem; }
+.evaluation-history button { width: 100%; display: grid; gap: .35rem; text-align: left; }
+.evaluation-history button[aria-current] { border-color: var(--accent); }
+.evaluation-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: .75rem; }
+.evaluation-metrics div { padding: .8rem; border: 1px solid var(--border); border-radius: .5rem; }
+.evaluation-metrics dt { font-size: .85rem; }
+.evaluation-metrics dd { margin: .4rem 0 0; font-weight: 600; }
+.evaluation-workspace article { margin: 1rem 0; overflow-wrap: anywhere; }

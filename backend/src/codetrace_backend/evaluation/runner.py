@@ -72,6 +72,7 @@ def collect_case(case: EvaluationCase, root: Path, check) -> dict:
         root, limits=CollectionLimits(**case.limits.model_dump()), check_cancel=check
     ).collect("unstaged")
     return {
+        "scope": "unstaged",
         "snapshot_hash": collected.snapshot_hash,
         "limitations": collected.limitations,
         "files": [file.to_dict() for file in collected.changes],
@@ -86,6 +87,8 @@ def run_dataset(
     timeout_seconds: int = 60,
     cancel: threading.Event | None = None,
     progress: Callable[[int, int], None] | None = None,
+    model_options: dict | None = None,
+    case_ids: list[str] | None = None,
 ) -> dict:
     if (
         split not in {"development", "held_out", "all"}
@@ -96,6 +99,16 @@ def run_dataset(
             "EVALUATION_OPTIONS_INVALID", "Choose a dataset split and a 1–300 second deadline."
         )
     selected = [case for case in dataset.cases if split == "all" or case.split == split]
+    if case_ids:
+        if len(case_ids) != len(set(case_ids)) or not set(case_ids) <= {
+            case.id for case in selected
+        }:
+            raise ServiceError(
+                "EVALUATION_CASES_INVALID",
+                "Choose unique case IDs within the requested split.",
+                422,
+            )
+        selected = [case for case in selected if case.id in case_ids]
     if not selected:
         raise ServiceError("EVALUATION_SPLIT_EMPTY", "The selected dataset split has no cases.")
     cancel = cancel if cancel is not None else threading.Event()
@@ -111,6 +124,8 @@ def run_dataset(
     started = time.monotonic()
     deadline = started + timeout_seconds
     outcomes, stopped = [], None
+    provider = "local_model" if model_options else "deterministic"
+    model_identity = None
 
     def check():
         checkpoint(cancel)
@@ -121,6 +136,7 @@ def run_dataset(
         snapshot = {"files": []}
         findings, skipped, limitations = [], [], []
         status, error_code, checks = "not_run", stopped, 0
+        reviewer = None
         case_started = time.monotonic()
         if stopped is None:
             try:
@@ -129,7 +145,39 @@ def run_dataset(
                     root = Path(temporary).resolve()
                     snapshot = collect_case(case, root, check)
                     check()
-                    result = validate_result(snapshot, analyze(snapshot, cancel), cancel)
+                    if model_options:
+                        from .model_runner import review_case
+
+                        result = review_case(
+                            root,
+                            snapshot,
+                            model_options,
+                            cancel,
+                            check,
+                            lambda: max(0, deadline - time.monotonic()),
+                        )
+                        reviewer = {
+                            key: result.get(key)
+                            for key in (
+                                "model",
+                                "model_digest",
+                                "runtime_version",
+                                "context_selection",
+                                "attempts",
+                                "prompt_tokens",
+                                "completion_tokens",
+                            )
+                        }
+                        if reviewer["model_digest"]:
+                            identity = (reviewer["model_digest"], reviewer["runtime_version"])
+                            if model_identity is not None and identity != model_identity:
+                                raise ServiceError(
+                                    "EVALUATION_MODEL_CHANGED",
+                                    "The observed model digest or runtime version changed during evaluation.",
+                                )
+                            model_identity = identity
+                    else:
+                        result = validate_result(snapshot, analyze(snapshot, cancel), cancel)
                     check()
                     findings, skipped, checks = (
                         result["findings"],
@@ -145,12 +193,13 @@ def run_dataset(
             except (ServiceError, ReviewError, OSError) as error:
                 error_code = getattr(error, "code", "EVALUATION_CASE_FAILED")
                 status = "failed"
-                if error_code == "EVALUATION_TIMEOUT":
+                if error_code in {"EVALUATION_TIMEOUT", "EVALUATION_MODEL_CHANGED"}:
                     stopped = error_code
             except Exception:
                 status, error_code = "failed", "EVALUATION_CASE_FAILED"
         if status != "completed":
             findings, skipped, checks = [], [], 0
+            reviewer = None
             limitations = ["This case did not complete; no partial findings are scored."]
         outcomes.append(
             {
@@ -178,7 +227,8 @@ def run_dataset(
                     for file in snapshot["files"]
                 ],
                 "findings": findings,
-                "score": score_case(case, findings, snapshot),
+                "score": score_case(case, findings, snapshot, provider=provider),
+                **({"reviewer": reviewer} if model_options else {}),
             }
         )
         if progress and status != "not_run":
@@ -189,7 +239,13 @@ def run_dataset(
         else "completed"
     )
     if stopped:
-        status = "cancelled" if stopped == "EVALUATION_CANCELLED" else "timed_out"
+        status = (
+            "cancelled"
+            if stopped == "EVALUATION_CANCELLED"
+            else "timed_out"
+            if stopped == "EVALUATION_TIMEOUT"
+            else "completed_with_errors"
+        )
     return {
         "format_version": 1,
         "id": str(uuid4()),
@@ -200,11 +256,17 @@ def run_dataset(
         "dataset": dataset_summary(dataset, digest),
         "split": split,
         "configuration": {
-            "provider": "deterministic",
-            "rules": {"PY001": 1},
-            "context_mode": "not_applicable",
+            "provider": provider,
+            "rules": {"LLM001": 1} if model_options else {"PY001": 1},
+            "context_mode": model_options["context"]["mode"] if model_options else "not_applicable",
+            **(
+                {"local_model": model_options["local_model"], "context": model_options["context"]}
+                if model_options
+                else {}
+            ),
             "scope": "unstaged",
             "timeout_seconds": timeout_seconds,
+            **({"case_ids": sorted(case_ids)} if case_ids else {}),
         },
         "environment": {
             "backend_version": __version__,
@@ -215,17 +277,25 @@ def run_dataset(
             "machine": platform.machine(),
         },
         "matching_policy": MATCHING_POLICY,
-        "metric_basis": "Draft synthetic labels; exact rule/version/path/range proxy, not independently judged finding usefulness.",
+        "metric_basis": "Model quality is unscored until explicit human issue assignments; location validity is not correctness."
+        if model_options
+        else "Draft synthetic labels; exact rule/version/path/range proxy, not independently judged finding usefulness.",
         "limitations": [
             "Development is the default split. The designated held-out split is public, implementation-authored and not an independent blind benchmark.",
-            "Duplicates beyond one exact issue match are false positives; partial ranges receive no credit. Ambiguous labels are unscored.",
-            "Known issues remain in recall denominators when skipped, failed, cancelled or not run. Inspect completion and coverage with scores.",
-            "Only PY001 runs. Other issue kinds remain misses. No model/context-mode comparison is implemented by this offline runner.",
+            "Each expected issue receives at most one human-assigned match; duplicates require a separate decision. Ambiguous cases are excluded from quality judgments."
+            if model_options
+            else "Duplicates beyond one exact issue match are false positives; partial ranges receive no credit. Ambiguous labels are unscored.",
+            "Incomplete evaluations do not publish human quality metrics. Every completed non-ambiguous case, including empty findings, requires an explicit decision before quality metrics are available."
+            if model_options
+            else "Known issues remain in recall denominators when skipped, failed, cancelled or not run. Inspect completion and coverage with scores.",
+            "Model suggestions are not automatically matched to issues; draft labels and human judgments are not independent ground truth. Requested and effective context may differ."
+            if model_options
+            else "Only PY001 runs. Other issue kinds remain misses. No model/context-mode comparison is implemented by this offline runner.",
             "Synthetic Git indexes are created without commits. This is not a committed-history or staged-review benchmark.",
             "Durations include fixture preparation, Git collection, analysis and cleanup; UUIDs, timestamps and timings vary between runs.",
-            "Reports omit source/diffs, prompts, absolute workspace paths and credentials. Provenance is not evaluated.",
+            "Reports omit raw source/diffs and prompts; model suggestion text can quote source. Absolute workspace paths and credentials are omitted. Provenance is not evaluated.",
         ],
-        "metrics": aggregate(outcomes),
+        "metrics": aggregate(outcomes, provider),
         "provenance": {
             "status": "not_evaluated",
             "coverage": None,

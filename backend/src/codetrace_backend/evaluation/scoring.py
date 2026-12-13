@@ -17,7 +17,9 @@ def valid_location(finding: dict, snapshot: dict) -> bool:
     )
 
 
-def score_case(case: EvaluationCase, findings: list[dict], snapshot: dict) -> dict:
+def score_case(
+    case: EvaluationCase, findings: list[dict], snapshot: dict, *, provider="deterministic"
+) -> dict:
     remaining = {issue.id: issue for issue in case.issues}
     matches, unmatched, partial, invalid = [], [], [], []
     for finding in sorted(findings, key=lambda item: item["id"]):
@@ -63,7 +65,7 @@ def score_case(case: EvaluationCase, findings: list[dict], snapshot: dict) -> di
                 for issue in remaining.values()
             ):
                 partial.append(finding["id"])
-    return {
+    score = {
         "policy": MATCHING_POLICY,
         "scored": case.label != "ambiguous",
         "true_positives": len(matches),
@@ -78,16 +80,30 @@ def score_case(case: EvaluationCase, findings: list[dict], snapshot: dict) -> di
         "valid_locations": len(findings) - len(invalid),
         "finding_count": len(findings),
     }
+    if provider == "local_model":
+        score.update(
+            scored=False,
+            true_positives=None,
+            false_positives=None,
+            false_negatives=None,
+            known_issues=len(case.issues),
+            matched=[],
+            unmatched_finding_ids=[],
+            missed_issue_ids=[],
+            partial_finding_ids=[],
+            unscored_findings=len(findings),
+        )
+    return score
 
 
 def ratio(numerator: int, denominator: int) -> float | None:
     return numerator / denominator if denominator else None
 
 
-def aggregate(cases: list[dict]) -> dict:
+def aggregate(cases: list[dict], provider="deterministic") -> dict:
     scores = [case["score"] for case in cases]
     tp, fp, fn = (
-        sum(score[key] for score in scores)
+        sum(score[key] or 0 for score in scores)
         for key in ("true_positives", "false_positives", "false_negatives")
     )
     clean = [case for case in cases if case["label"] == "clean"]
@@ -96,7 +112,7 @@ def aggregate(cases: list[dict]) -> dict:
     completed = sum(case["status"] == "completed" for case in cases)
     failed = sum(case["status"] == "failed" for case in cases)
     attempted = sum(case["status"] != "not_run" for case in cases)
-    return {
+    metrics = {
         "cases": len(cases),
         "completed_cases": completed,
         "failed_cases": failed,
@@ -105,14 +121,16 @@ def aggregate(cases: list[dict]) -> dict:
         "scored_cases": sum(score["scored"] for score in scores),
         "ambiguous_cases": sum(case["label"] == "ambiguous" for case in cases),
         "clean_cases": len(clean),
-        "known_issues": tp + fn,
+        "known_issues": sum(score.get("known_issues") or 0 for score in scores)
+        if provider == "local_model"
+        else tp + fn,
         "true_positives": tp,
         "false_positives": fp,
         "false_negatives": fn,
         "precision": ratio(tp, tp + fp),
         "recall": ratio(tp, tp + fn),
         "false_positives_per_clean_change": ratio(
-            sum(case["score"]["false_positives"] for case in clean), len(clean)
+            sum(case["score"]["false_positives"] or 0 for case in clean), len(clean)
         ),
         "findings": findings,
         "unscored_findings": sum(score["unscored_findings"] for score in scores),
@@ -128,3 +146,14 @@ def aggregate(cases: list[dict]) -> dict:
         if durations
         else None,
     }
+    if provider == "local_model":
+        for key in (
+            "true_positives",
+            "false_positives",
+            "false_negatives",
+            "precision",
+            "recall",
+            "false_positives_per_clean_change",
+        ):
+            metrics[key] = None
+    return metrics

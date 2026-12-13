@@ -49,7 +49,7 @@ def main() -> None:
         from codetrace_backend.config import Settings
 
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend/tests"))
-        from model_fixtures import ModelServer
+        from model_fixtures import OUTPUT, ModelServer
 
         with tempfile.TemporaryDirectory(prefix="codetrace-dashboard-") as temporary:
             root = Path(temporary)
@@ -64,6 +64,10 @@ def main() -> None:
             fixture.parent.mkdir(parents=True, exist_ok=True)
             progress("Starting synthetic local model fixture")
             model_runtime = ModelServer()
+            evaluation_runtime = ModelServer()
+            evaluation_output = json.loads(json.dumps(OUTPUT))
+            evaluation_output["findings"][0]["title"] = "<img src=x onerror=alert(1)>"
+            evaluation_runtime.answers = [json.dumps(evaluation_output), '{"findings":[]}']
             try:
                 fixture.write_text(
                     json.dumps(
@@ -72,6 +76,7 @@ def main() -> None:
                             "second": str(second),
                             "model_runtime": model_runtime.origin,
                             "model_tag": "fixture-code:1",
+                            "evaluation_runtime": evaluation_runtime.origin,
                         }
                     )
                 )
@@ -95,6 +100,7 @@ def main() -> None:
                 )
             finally:
                 model_runtime.close()
+                evaluation_runtime.close()
     finally:
         faulthandler.cancel_dump_traceback_later()
 

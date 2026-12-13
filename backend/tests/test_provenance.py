@@ -398,7 +398,7 @@ class ProvenanceApiTests(unittest.TestCase):
                     ]
             database = Database(settings.database_file)
             database.initialise()
-            self.assertEqual(database.status()["schema_version"], 8)
+            self.assertEqual(database.status()["schema_version"], 9)
             backups = list(database.path.parent.glob("*.v6.*.bak"))
             self.assertEqual(len(backups), 1)
             with closing(sqlite3.connect(backups[0])) as connection:

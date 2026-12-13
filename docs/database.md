@@ -1,6 +1,6 @@
 # Local database operations
 
-The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention schema **4** added provider configuration and waiting-state metadata; schema **5** adds index jobs and file/symbol/generation metadata; schema **6** adds identifier frequencies and optional review-context configuration; schema **7** adds source labels and provenance evidence metadata; current schema **8** adds pinned evaluation dataset manifests and jobs/reports. Full source, diffs, prompts, raw exception text, and token values are not stored.
+The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention schema **4** added provider configuration and waiting-state metadata; schema **5** adds index jobs and file/symbol/generation metadata; schema **6** adds identifier frequencies and optional review-context configuration; schema **7** adds source labels and provenance evidence metadata; schema **8** adds pinned evaluation manifests/jobs/reports; current schema **9** adds separate revision-checked human case judgments. Full source, diffs, prompts, raw exception text, and token values are not stored.
 
 ## Schema and migration contract
 
@@ -16,7 +16,7 @@ Root and Git metadata identity are checked again when reading. A missing/replace
 
 ## Upgrade from 2A
 
-Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 8. The access token remains valid. Browser sessions are recreated after restart.
+Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 9. The access token remains valid. Browser sessions are recreated after restart.
 
 ```sh
 backend/.venv/bin/codetrace-server stop --data-dir /tmp/codetrace-stage2a
@@ -137,3 +137,12 @@ The manifest is inserted atomically with its first queued job. It contains sourc
 Evaluation, review and index tables participate in one FIFO claim/capacity transaction: maximum 100 queued/running and 1,000 retained jobs combined. At most 100 dataset manifests are retained. Evaluation progress/final reports persist; restart preserves queued work and marks running work interrupted or previously requested cancellation as cancelled. There is no automatic per-case resume or evaluation retention policy.
 
 Review clear/prune, index clear and repository removal leave evaluations intact. `DELETE /api/v1/evaluations/{id}` refuses queued/running work, removes a terminal row and its key/report, sets child retry_of links to null, then deletes its manifest only when no evaluation references it. Bundled source stays installed; independent backups/exports can retain prior data. The [8A.2 walkthrough](stage-8a-2.md) covers startup/upgrade, saved reports, lifecycle and deletion.
+
+
+## Schema 9: evaluation case judgments
+
+Backend 0.16.0 adds `evaluation_judgments(evaluation_id, case_id, revision, decisions_json, updated_at)`, with composite primary key and a foreign-key cascade from evaluation_jobs. An upgrade from schema 8 creates a private `.v8.*.bak`; existing manifests/options/results/keys and unrelated tables are preserved. Older option/report JSON defaults to no model/default context/full split. Default request identity preserves 0.15.0 deterministic idempotency keys. Queued old-evaluator jobs fail explicitly instead of being silently reinterpreted.
+
+Judgments are separate from immutable reports. Each save/clear checks the current revision in one write transaction and increments it. Clear retains JSON null plus a revision tombstone, preventing stale zero-revision replay after a later edit. This is the current judgment state, not a full decision history. GET detail validates stored decisions against original finding/issue identities and returns aggregate human scoring only when all eligible cases are decisively judged. A complete job plus judgments stays within the 4 MiB response bound. Corrupt decisions return EVALUATION_UNAVAILABLE; no silent reset occurs.
+
+Evaluation deletion cascades judgments/tombstones. Registration removal, index clear and review retention do not delete them. Independent backups/exports remain. Synthetic source evidence is read from the exact installed bundle on explicit request and is not copied into this table. Related model evaluation uses an entirely disposable private database/index, removed with the temporary case resources. Per-case persisted context metadata does not preserve source excerpts or expose a live generation handle.

@@ -606,6 +606,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evaluations/{evaluation_id}/cases/{case_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Evidence */
+        get: operations["evidence_api_v1_evaluations__evaluation_id__cases__case_id__evidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evaluations/{evaluation_id}/cases/{case_id}/judgment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Judge */
+        put: operations["judge_api_v1_evaluations__evaluation_id__cases__case_id__judgment_put"];
+        post?: never;
+        /** Clear Judgment */
+        delete: operations["clear_judgment_api_v1_evaluations__evaluation_id__cases__case_id__judgment_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/evaluations/{evaluation_id}/cancel": {
         parameters: {
             query?: never;
@@ -825,6 +860,20 @@ export interface components {
              */
             relationship: "syntactic_call_candidate";
         };
+        /** CaseJudgment */
+        CaseJudgment: {
+            /** Case Id */
+            case_id: string;
+            /** Revision */
+            revision: number;
+            /** Decisions */
+            decisions: components["schemas"]["FindingDecision"][] | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** CaseOutcome */
         CaseOutcome: {
             /** Id */
@@ -862,6 +911,7 @@ export interface components {
             /** Findings */
             findings: components["schemas"]["Finding"][];
             score: components["schemas"]["CaseScore"];
+            reviewer?: components["schemas"]["EvaluationReviewer"] | null;
         };
         /** CaseScore */
         CaseScore: {
@@ -873,11 +923,13 @@ export interface components {
             /** Scored */
             scored: boolean;
             /** True Positives */
-            true_positives: number;
+            true_positives: number | null;
             /** False Positives */
-            false_positives: number;
+            false_positives: number | null;
             /** False Negatives */
-            false_negatives: number;
+            false_negatives: number | null;
+            /** Known Issues */
+            known_issues?: number | null;
             /** Matched */
             matched: components["schemas"]["IssueMatch"][];
             /** Unmatched Finding Ids */
@@ -1383,18 +1435,22 @@ export interface components {
         EvaluationConfiguration: {
             /**
              * Provider
-             * @constant
+             * @enum {string}
              */
-            provider: "deterministic";
+            provider: "deterministic" | "local_model";
             /** Rules */
             rules: {
-                [key: string]: 1;
+                [key: string]: number;
             };
             /**
              * Context Mode
-             * @constant
+             * @enum {string}
              */
-            context_mode: "not_applicable";
+            context_mode: "not_applicable" | "diff_only" | "diff_ast" | "related";
+            local_model?: components["schemas"]["LocalModelOptions"] | null;
+            context?: components["schemas"]["ContextOptions"];
+            /** Case Ids */
+            case_ids?: string[];
             /**
              * Scope
              * @constant
@@ -1416,9 +1472,11 @@ export interface components {
             /**
              * Provider
              * @default deterministic
-             * @constant
+             * @enum {string}
              */
-            provider: "deterministic";
+            provider: "deterministic" | "local_model";
+            local_model?: components["schemas"]["LocalModelOptions"] | null;
+            context?: components["schemas"]["ContextOptions"];
             /**
              * Timeout Seconds
              * @default 60
@@ -1426,6 +1484,8 @@ export interface components {
             timeout_seconds: number;
             /** Expected Sha256 */
             expected_sha256?: string | null;
+            /** Case Ids */
+            case_ids?: string[];
         };
         /** EvaluationDeletion */
         EvaluationDeletion: {
@@ -1455,6 +1515,14 @@ export interface components {
             system: string;
             /** Machine */
             machine: string;
+        };
+        /** EvaluationEvidence */
+        EvaluationEvidence: {
+            /** Dataset Sha256 */
+            dataset_sha256: string;
+            case: components["schemas"]["DatasetCase"];
+            /** Files */
+            files: components["schemas"]["EvidenceFile"][];
         };
         /** EvaluationJob */
         EvaluationJob: {
@@ -1509,6 +1577,9 @@ export interface components {
             /** Error Message */
             error_message: string | null;
             result: components["schemas"]["EvaluationReport"] | null;
+            /** Judgments */
+            judgments?: components["schemas"]["CaseJudgment"][];
+            judgment_summary?: components["schemas"]["JudgmentSummary"] | null;
         };
         /** EvaluationMetrics */
         EvaluationMetrics: {
@@ -1531,11 +1602,11 @@ export interface components {
             /** Known Issues */
             known_issues: number;
             /** True Positives */
-            true_positives: number;
+            true_positives: number | null;
             /** False Positives */
-            false_positives: number;
+            false_positives: number | null;
             /** False Negatives */
-            false_negatives: number;
+            false_negatives: number | null;
             /** Precision */
             precision: number | null;
             /** Recall */
@@ -1623,6 +1694,22 @@ export interface components {
             /** Cases */
             cases: components["schemas"]["CaseOutcome"][];
         };
+        /** EvaluationReviewer */
+        EvaluationReviewer: {
+            /** Model */
+            model: string | null;
+            /** Model Digest */
+            model_digest: string | null;
+            /** Runtime Version */
+            runtime_version: string | null;
+            context_selection: components["schemas"]["ContextSelection"] | null;
+            /** Attempts */
+            attempts: number;
+            /** Prompt Tokens */
+            prompt_tokens: number | null;
+            /** Completion Tokens */
+            completion_tokens: number | null;
+        };
         /** EvaluationSummary */
         EvaluationSummary: {
             /**
@@ -1675,6 +1762,15 @@ export interface components {
             error_code: string | null;
             /** Error Message */
             error_message: string | null;
+        };
+        /** EvidenceFile */
+        EvidenceFile: {
+            /** Path */
+            path: string;
+            /** Before */
+            before: string | null;
+            /** After */
+            after: string | null;
         };
         /** ExpectedIssue */
         ExpectedIssue: {
@@ -1770,6 +1866,21 @@ export interface components {
              * @constant
              */
             source_attribution: "unknown";
+        };
+        /** FindingDecision */
+        FindingDecision: {
+            /**
+             * Finding Id
+             * Format: uuid
+             */
+            finding_id: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "match" | "false_positive" | "uncertain";
+            /** Issue Id */
+            issue_id?: string | null;
         };
         /** FindingFeedback */
         FindingFeedback: {
@@ -2280,6 +2391,46 @@ export interface components {
             error_code: string | null;
             /** Error Message */
             error_message: string | null;
+        };
+        /** JudgmentCreate */
+        JudgmentCreate: {
+            /** Expected Revision */
+            expected_revision: number;
+            /** Decisions */
+            decisions: components["schemas"]["FindingDecision"][];
+        };
+        /** JudgmentSummary */
+        JudgmentSummary: {
+            /**
+             * Policy
+             * @default human_issue_assignment_v1
+             * @constant
+             */
+            policy: "human_issue_assignment_v1";
+            /** Eligible Cases */
+            eligible_cases: number;
+            /** Judged Cases */
+            judged_cases: number;
+            /** Pending Cases */
+            pending_cases: number;
+            /** Uncertain Findings */
+            uncertain_findings: number;
+            /** Complete */
+            complete: boolean;
+            /** Known Issues */
+            known_issues: number;
+            /** True Positives */
+            true_positives: number | null;
+            /** False Positives */
+            false_positives: number | null;
+            /** False Negatives */
+            false_negatives: number | null;
+            /** Precision */
+            precision: number | null;
+            /** Recall */
+            recall: number | null;
+            /** False Positives Per Clean Change */
+            false_positives_per_clean_change: number | null;
         };
         /** LabelCreate */
         LabelCreate: {
@@ -9019,6 +9170,405 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EvaluationDeletion"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    evidence_api_v1_evaluations__evaluation_id__cases__case_id__evidence_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                evaluation_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationEvidence"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    judge_api_v1_evaluations__evaluation_id__cases__case_id__judgment_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                evaluation_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JudgmentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationJob"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clear_judgment_api_v1_evaluations__evaluation_id__cases__case_id__judgment_delete: {
+        parameters: {
+            query: {
+                expected_revision: number;
+            };
+            header?: never;
+            path: {
+                evaluation_id: string;
+                case_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationJob"];
                 };
             };
             /** @description Bad Request */

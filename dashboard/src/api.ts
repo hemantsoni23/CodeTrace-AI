@@ -22,6 +22,12 @@ export type LocalModelOptions = Schemas['LocalModelOptions'];
 export type ProviderReadiness = Schemas['ProviderReadiness'];
 export type RuntimeProbe = Schemas['RuntimeProbe'];
 export type HistoryFilters = { status?: string; scope?: string; created_from?: string; created_before?: string; offset?: number };
+export type EvaluationCreate = Schemas['EvaluationCreate'];
+export type EvaluationJob = Schemas['EvaluationJob'];
+export type EvaluationSummary = Schemas['EvaluationSummary'];
+export type EvaluationDataset = Schemas['DatasetDetail'];
+export type EvaluationEvidence = Schemas['EvaluationEvidence'];
+export type JudgmentCreate = Schemas['JudgmentCreate'];
 type Session = Schemas['SessionResult'];
 
 export class ApiError extends Error {
@@ -92,6 +98,21 @@ export class ApiClient {
   repositories(offset = 0) {
     return this.request<Schemas['RepositoryPage']>(`/repositories?limit=50&offset=${offset}`);
   }
+  evaluationDatasets(signal?: AbortSignal) { return this.request<Schemas['DatasetPage']>('/evaluation-datasets', { signal }); }
+  evaluationDataset(id: string, signal?: AbortSignal) { return this.request<EvaluationDataset>(`/evaluation-datasets/${encodeURIComponent(id)}`, { signal }); }
+  evaluations(offset: number, status: string, split: string, signal?: AbortSignal) {
+    const query = new URLSearchParams({ limit: '20', offset: String(offset) });
+    if (status) query.set('status', status); if (split) query.set('split', split);
+    return this.request<Schemas['EvaluationPage']>(`/evaluations?${query}`, { signal });
+  }
+  evaluation(id: string, signal?: AbortSignal) { return this.request<EvaluationJob>(`/evaluations/${encodeURIComponent(id)}`, { signal }); }
+  startEvaluation(payload: EvaluationCreate, key: string, signal?: AbortSignal) { return this.request<EvaluationJob>('/evaluations', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(payload), signal }); }
+  cancelEvaluation(id: string, signal?: AbortSignal) { return this.request<EvaluationJob>(`/evaluations/${encodeURIComponent(id)}/cancel`, { method: 'POST', signal }); }
+  retryEvaluation(id: string, key: string, signal?: AbortSignal) { return this.request<EvaluationJob>(`/evaluations/${encodeURIComponent(id)}/retry`, { method: 'POST', headers: { 'Idempotency-Key': key }, signal }); }
+  deleteEvaluation(id: string, signal?: AbortSignal) { return this.request<Schemas['EvaluationDeletion']>(`/evaluations/${encodeURIComponent(id)}`, { method: 'DELETE', signal }); }
+  evaluationEvidence(id: string, caseId: string, signal?: AbortSignal) { return this.request<EvaluationEvidence>(`/evaluations/${encodeURIComponent(id)}/cases/${encodeURIComponent(caseId)}/evidence`, { signal }); }
+  judgeEvaluation(id: string, caseId: string, payload: JudgmentCreate, signal?: AbortSignal) { return this.request<EvaluationJob>(`/evaluations/${encodeURIComponent(id)}/cases/${encodeURIComponent(caseId)}/judgment`, { method: 'PUT', body: JSON.stringify(payload), signal }); }
+  clearEvaluationJudgment(id: string, caseId: string, revision: number, signal?: AbortSignal) { return this.request<EvaluationJob>(`/evaluations/${encodeURIComponent(id)}/cases/${encodeURIComponent(caseId)}/judgment?expected_revision=${revision}`, { method: 'DELETE', signal }); }
   active() { return this.request<Schemas['ActiveRepository']>('/repositories/active'); }
   select(repository_id: string) {
     return this.request<Schemas['ActiveRepository']>('/repositories/active', {

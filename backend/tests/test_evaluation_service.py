@@ -514,7 +514,7 @@ class EvaluationRecoveryTests(unittest.TestCase):
                     index = client.get("/api/v1/index-jobs/" + index["id"]).json()
             database = Database(settings.database_file)
             database.initialise()
-            self.assertEqual(database.status()["schema_version"], 8)
+            self.assertEqual(database.status()["schema_version"], 9)
             backups = list(settings.data_dir.glob("*.v7.*.bak"))
             self.assertEqual(len(backups), 1)
             self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
