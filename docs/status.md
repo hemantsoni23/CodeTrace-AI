@@ -1,6 +1,32 @@
 # Current status
 
-**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1–7C.2 are implemented locally.** Saved-run comparison and finding filters are available in both clients as well as the API/CLI. **8A.1 evaluation foundation is implemented locally; 8A.2 persistent jobs/API are next.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint.
+**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1–7C.2 are implemented locally.** Saved-run comparison and finding filters are available in both clients as well as the API/CLI. **8A.1–8A.2 evaluation foundation and persistent jobs/API are implemented locally; 8A.3 dashboard/model evaluation is next.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint.
+
+## Checkpoint 8A.2
+
+Backend **0.15.0/API 1/schema 8**, dashboard/extension **0.9.0**. **Eight new operations** bring the API to **54 operations/43 paths**. Named bundled datasets can now be enqueued through the authenticated service, with source-free pinned manifests, options/evaluator/policy identity, progress, saved reports, filtering/paging, idempotency, cancellation, retry and terminal deletion. Offline dataset/run CLI behavior is preserved. No custom corpus import, model execution, new dependency, registered repository or agent hook is required.
+
+Evaluation jobs share one transactional FIFO and capacity with reviews/indexes. Queued work survives restart; previously running work becomes interrupted or previously requested cancellation becomes cancelled. The worker verifies pinned inputs before execution. Timeouts/case failures can retain partial reports and full known-issue denominators; invalid/oversized/fatal output has no retained result. Durable cancellation wins over a late completed commit. Reports and manifests are independent of review retention/registration cascades, and explicit terminal deletion collects unreferenced manifests. Schema-7 upgrade creates a private backup and preserves existing data.
+
+Verified locally on **13 December 2026**:
+
+| Check | Result |
+| --- | --- |
+| Backend regression | **252 passed**, including **22 new persistence/API/lifecycle/CLI tests** alongside the existing 230. Covers source-free catalog, pinning/unsupported inputs, concurrent idempotent replay, filtering/pages, queue/capacity across three job families, progress, cancellation and late-commit precedence, partial errors/deadlines, report bounds/corrupt or forged results, retries/deletion/manifest collection, graceful shutdown/restart and real service CLI. |
+| Migration preservation | Actual schema-7 state upgraded to 8 with a private v7 backup. Existing review/result/key/feedback, index, source label and retention settings preserved; earlier migration regressions also passed against schema 8. |
+| Shared client compatibility | **49 dashboard component/unit tests, 35 extension unit/HTTP tests and 1 actual editor SDK integration passed** against the regenerated contract/backend. SDK covers existing review/comparison/restart/deletion/feedback/labels/evidence. No new dashboard/native evaluation UI is claimed. |
+| Chromium workflows | **11 passed** against the completed 0.15.0 backend. The comparison navigation repair also passed three focused repetitions and all eleven flows before evaluation changes. Existing scopes/model-fixture/history/index/context/provenance flows retained. |
+| Documented service demo | Actual catalog/start/wait/list/show/private export/no overwrite/idempotent replay/restart/confirmed deletion and exact guide report-reader snippet passed using disposable service state. Source and project Git index preserved. All-case result remains 24 completed, 8 matches/7 misses/1 false positive plus 1 unscored ambiguous warning against draft labels. |
+| Packaging/setup/contracts | Locked offline sync changed only backend version metadata; no dependency change. Offline wheel/sdist includes new implementation, corpus and matching root MIT. Packaged remote and offline CLI worked outside the checkout. API contract check, dashboard production TypeScript/Vite build and extension compile passed. |
+| Lint/documentation | Ruff check/format (**85 files**) and whitespace checks passed. **48 Markdown files/links/fences, 40 JSON examples, all 54 API operations and 36 Mermaid diagrams checked.** README/API/setup/architecture/database/privacy/evaluation/stages, [8A.2 guide](stage-8a-2.md) and [decision 0016](decisions/0016-persistent-evaluations.md) updated. |
+
+The 24-case corpus/labels/scoring semantics are unchanged from 8A.1. Labels remain implementation-authored drafts and the public designated holdout is not an independent blind benchmark. Model/context comparisons and provenance evaluation remain unevaluated. No user runtime/model/agent configuration was changed. No new hosted CI result is claimed until the owner pushes; no project staging/commit/push occurred. Stop for owner testing/push before **8A.3: dashboard evaluation controls and explicitly configured model evaluation/judgment**.
+
+## Workflow repair: run 47139016247
+
+Read-only authenticated Actions/job logs confirm [run 47139016247](https://github.com/hemantsoni23/CodeTrace-AI/actions/runs/47139016247) used owner-pushed f8b38ec. Backend/engine Python 3.11/3.13 and extension jobs passed; only the dashboard browser job failed, with 10/11 scenarios passing. Startup was healthy at 37.08 seconds. The failure at workspace.spec.ts:139 expected zero filtered findings but saw one after reopening the baseline review.
+
+The test previously accepted any visible one-finding view, which could belong to the prior candidate while hash navigation/reloading the baseline was still in progress. It now waits for the requested baseline UUID in Review detail and aria-busy=false, then scopes the finding filter to that detail. Product filtering and workflow settings are unchanged. The existing failed-browser trace/context upload worked. Locally the corrected scenario passed three repetitions (12.7 seconds), the full pre-stage suite passed eleven flows (34.7 seconds), and all eleven passed again against backend 0.15.0 (35.2 seconds). Local missing headless Chromium was restored as a test prerequisite. No hosted rerun was triggered.
 
 ## Checkpoint 8A.1
 
@@ -378,7 +404,7 @@ Checkpoint 2A introduced explicit loopback service lifecycle, token/discovery/lo
 
 ## Environment and limitations
 
-Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.14.0 with API version 1 and database schema 7; dashboard/extension are 0.9.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
+Local execution uses macOS, Python 3.13.7, Git 2.50.1, Node 22.18.0, and VS Code 1.148.0. The backend is version 0.15.0 with API version 1 and database schema 8; dashboard/extension are 0.9.0. Python 3.11 and VS Code 1.95 minimums are declared; their complete matrix remains unverified locally. Backend support initially targets macOS/POSIX.
 
 - Only saved UTF-8 Python source is inspected; unsaved buffers are excluded.
 - Unsupported, binary, conflicted, symlink, excluded, and oversized content is skipped explicitly.

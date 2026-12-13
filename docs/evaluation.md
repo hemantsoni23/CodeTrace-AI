@@ -1,6 +1,6 @@
 # Evaluation protocol
 
-Checkpoint **8A.1** provides a deterministic offline evaluation foundation in backend **0.14.0**. It runs the production saved-change reader, PY001 analysis and evidence validation on a bundled synthetic corpus. Persistent jobs/API, dashboard evaluation, model/context comparisons and provenance evaluation follow later. This is a measured fixture baseline with draft labels, not an independent accuracy benchmark.
+Checkpoint **8A.1** provides a deterministic offline evaluation foundation in backend **0.14.0**. It runs the production saved-change reader, PY001 analysis and evidence validation on a bundled synthetic corpus. 8A.2 adds persistent jobs/API using the same runner and scorer in backend 0.15.0. Dashboard evaluation, model/context comparisons and provenance evaluation follow later. This is a measured fixture baseline with draft labels, not an independent accuracy benchmark.
 
 ## Dataset and labelling
 
@@ -76,4 +76,15 @@ Use the [8A.1 walkthrough](stage-8a-1.md). Reports contain dataset identity/hash
 
 Reports are stdout JSON, optionally written to a newly created private 0600 file with a 4 MiB bound. Existing files and final symlinks are refused. Exports are independent files, outside service history retention/backups. Before/after fixture source is intentionally public package data. Temporary repositories use fresh indexes without commits, with global/system Git configuration, hooks and external filters excluded from preparation/collection. Existing project source/index/config is never used as an evaluation workspace.
 
-8A.2 will add persistent evaluation datasets/jobs/runs through the shared service using this runner/scorer. 8A.3 adds dashboard/model controls and appropriate judgment workflows; 8B covers comparisons and broader hardening. The existing saved-review comparison feature compares candidates and is not the dataset scorer.
+8A.2 implements persistent evaluation datasets/jobs/runs through the shared service using this runner/scorer; see the [walkthrough](stage-8a-2.md). 8A.3 adds dashboard/model controls and appropriate judgment workflows; 8B covers comparisons and broader hardening. The existing saved-review comparison feature compares candidates and is not the dataset scorer.
+
+
+## Persistent service runs
+
+`evaluations run` remains offline. `evaluations start` submits to the running service, whose `evaluations` capability requires backend 0.15.0 or compatible support. Service jobs pin the dataset SHA-256/version, original source-free case/label manifest, options, backend version and matching policy before joining the shared FIFO. No registered repository or model is required. The same scorer and 24-case source corpus are used; report IDs equal the persistent evaluation job ID.
+
+An execution result of completed maps to a completed job even with misses/false positives. A timeout or case failure maps to a failed job with an inspectable partial report; a cooperative cancellation can retain a cancelled report. All selected known issues remain in report denominators. Fatal/invalid/oversized output is failed without a report. A cancellation accepted just before a completed report commits wins and discards that completed report. Progress counts attempted cases, excluding not-run cases.
+
+Only progress and the final report are persisted, not a checkpoint for resuming individual cases. Previously running jobs become interrupted on restart, with no result; a new explicit retry starts the selected split again. Queued jobs verify the installed dataset/evaluator before execution and fail visibly if the pinned inputs are unavailable or changed. Retry retains the original dataset hash and captures the current installed evaluator; choosing a changed dataset requires a new explicit submission.
+
+`catalog` describes currently installed bundles, while each saved job returns its original dataset manifest. Report retrieval/metrics are historical and do not re-read source or run a model. Read responses and stored complete job/report payloads are bounded to 4 MiB. List pages omit full reports/case manifests. Reports live in the private service database and backups; review retention and repository deletion do not apply. Terminal evaluation deletion clears its key/report, nulls surviving retry-parent links, and collects an otherwise unreferenced manifest. Independent JSON exports/backups remain separate copies. See the [API reference](api.md).

@@ -75,11 +75,11 @@ Canonical workspace matching scans paginated registrations and requires the exac
 
 Connection/refresh generations invalidate late results and obsolete tree items. Reconnect, configuration changes, and workspace changes dispose pending HTTP requests and clear client state. The request deadline is 30 seconds and the response cap 4 MiB. Sources live in read-only editor documents; VS Code may retain already opened text independently of the extension's map.
 
-`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.9.0/API 1; backend 0.14.0 uses database schema 7. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
+`contracts/api.d.ts` is generated from backend OpenAPI and imported by both TypeScript clients. It carries repository/snapshot models without copying Git or review logic. The HTTP extension is now 0.9.0/API 1; backend 0.15.0 uses database schema 8. See the [3B walkthrough](stage-3b.md) and [decision](decisions/0003-editor-http.md).
 
 ## Current implementation: 4A review jobs
 
-The current service initialises schema 7, recovers review/index lifecycle state, and starts one shared job worker before publishing readiness. API submission first captures a bounded scope fingerprint, then commits a queued job with normalized request metadata and optional hashed idempotency key. No raw source enters SQLite. A claim transaction permits one running review or index job across repositories, selected by global FIFO order.
+The current service initialises schema 8, recovers review/index/evaluation lifecycle state, and starts one shared job worker before publishing readiness. API submission first captures a bounded scope fingerprint, then commits a queued job with normalized request metadata and optional hashed idempotency key. No raw source enters SQLite. A claim transaction permits one running review, index or evaluation job, selected by global FIFO order.
 
 ```mermaid
 flowchart TD
@@ -319,7 +319,7 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
 4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B complete:** search, checked source and optional AST/related review context. **7A complete:** explicit source labels, evidence views and fixture contracts. **7B.1 complete:** dated Codex capability assessment and noncapturing example inspector. **7B.2 preparation implemented:** isolated validation lab; live activation and capture validation await configuration opt-in.
 
-Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented. **7C.1–7C.2** add saved-run comparison through API/CLI and both clients, including view-only finding filters and original-evidence guards. 8A.1 adds the offline evaluation CLI described below, calling shared services directly without the running API. Real adapters, persistent evaluation jobs and dashboard/model evaluation remain planned.
+Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented. **7C.1–7C.2** add saved-run comparison through API/CLI and both clients, including view-only finding filters and original-evidence guards. 8A.1 adds the offline evaluation CLI described below, calling shared services directly without the running API. 8A.2 adds persistent evaluation jobs described below. Real adapters and dashboard/model evaluation remain planned.
 
 These boundaries reduce accidental path escape and execution through common Git integrations; they do not make trusted local tooling into a sandbox. Concurrent filesystem changes remain a limitation.
 
@@ -355,3 +355,33 @@ sequenceDiagram
 Scoring uses exact rule/version/path/after-range identity, separately versioned from historical run comparison. One issue can receive one credit; duplicates and partial matches are false positives. Unsupported known issues and unfinished cases remain in recall denominators; ambiguous cases are visible but unscored. Locations require valid after-side changed evidence. Aggregate rates have explicit denominators and null when undefined. Failure/completion/skips/no-checks are distinct, and provenance metrics are unevaluated.
 
 The runner accepts cooperative cancellation/deadline checks for reuse by the later worker. It records safe per-case errors, continues independent cases when possible and preserves not-run cases after cancellation/deadline. JSON exports exclude raw source/diffs and are 4 MiB bounded with exclusive 0600 creation. No dataset/run table or HTTP route is added yet. See [decision 0015](decisions/0015-evaluation-foundation.md), the [protocol](evaluation.md) and [walkthrough](stage-8a-1.md).
+
+
+## Current implementation: 8A.2 persistent evaluation service
+
+Schema 8 adds immutable dataset manifests keyed by content SHA-256 and evaluation job rows. First submission atomically inserts the source-free manifest and queued job; reads never register a dataset as a side effect. Manifests contain original labels, anchors, counts and options, while before/after source stays in the bundled package. Completed reports share the job UUID and remain inspectable after restart or package changes. The installed-bundle catalog and historical job manifest have distinct meanings.
+
+ReviewWorker claims evaluations only when they are next in the same transactional global FIFO used by reviews/indexes. All three families share active/pending/total capacity. EvaluationExecutor checks the pinned dataset hash/version and backend/matching-policy version, then calls the existing runner in a thread with cooperative cancellation and a per-case progress callback. SQLite transactions record progress and atomically commit the final typed report/status. The HTTP event loop remains available for inspection and cancellation.
+
+```mermaid
+sequenceDiagram
+    participant Client as CLI or API client
+    participant API as Evaluation service
+    participant DB as SQLite jobs and manifests
+    participant Worker as Shared FIFO worker
+    participant Runner as Existing fixture runner
+    Client->>API: Submit dataset, split, bounds and idempotency key
+    API->>DB: Atomically pin manifest and queue job
+    API-->>Client: 202 and stable evaluation UUID
+    Worker->>DB: Claim globally oldest queued work
+    Worker->>Runner: Verify pinned inputs and run synthetic cases
+    Runner->>DB: Record attempted-case progress
+    Runner-->>Worker: Validated report with complete denominators
+    Worker->>DB: Commit result and terminal status atomically
+    Client->>API: Inspect retained job and report
+    API-->>Client: Original manifest, lifecycle and metrics
+```
+
+Queued evaluations survive restart; formerly running work becomes interrupted (or cancelled when already requested). Graceful shutdown interrupts active work and preserves the queue. Explicit retry retains the dataset hash, creates a new ID and records its parent. Cancellation wins over a late successful commit. Timeout/case-failure reports retain partial outcomes and misses; invalid or oversized reports are discarded. The response budget includes pinned metadata and the report, so a completed result can be retrieved within the 4 MiB bound.
+
+Finished evaluation deletion removes the report/key, nulls child retry links and removes an unreferenced manifest. Evaluation state is independent of repository cascades and review retention. The CLI keeps offline run/dataset commands and adds authenticated service commands without launching a backend implicitly. Public API schemas are regenerated into the shared TypeScript contract; no new dashboard/native evaluation UI is added in this checkpoint. See [decision 0016](decisions/0016-persistent-evaluations.md) and the [8A.2 guide](stage-8a-2.md).

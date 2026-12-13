@@ -18,16 +18,24 @@ def fingerprint(value: object) -> str:
     ).hexdigest()
 
 
+def queue_sources(connection):
+    sources = [("jobs", "review"), ("index_jobs", "index")]
+    if connection.execute("PRAGMA user_version").fetchone()[0] >= 8:
+        sources.append(("evaluation_jobs", "evaluation"))
+    return sources
+
+
 def check_capacity(connection) -> None:
-    total, pending = connection.execute("""
-        SELECT count(*), coalesce(sum(status IN ('queued','running')), 0) FROM (
-            SELECT status FROM jobs UNION ALL SELECT status FROM index_jobs
-        )
-    """).fetchone()
+    sources = " UNION ALL ".join(
+        f"SELECT status FROM {table}" for table, _ in queue_sources(connection)
+    )
+    total, pending = connection.execute(
+        "SELECT count(*),coalesce(sum(status IN ('queued','running')),0) FROM (" + sources + ")"
+    ).fetchone()
     if total >= MAX_JOBS:
         raise ServiceError(
             "JOB_LIMIT",
-            "The 1,000-job limit is reached. Clear unneeded finished review or index history.",
+            "The 1,000-job limit is reached. Clear unneeded finished review, index or evaluation history.",
             409,
         )
     if pending >= MAX_PENDING:
@@ -35,18 +43,20 @@ def check_capacity(connection) -> None:
 
 
 def next_job(connection, kind: str) -> str | None:
-    active = connection.execute("""
-        SELECT 1 FROM jobs WHERE status='running' UNION ALL
-        SELECT 1 FROM index_jobs WHERE status='running' LIMIT 1
-    """).fetchone()
+    sources = queue_sources(connection)
+    active = connection.execute(
+        " UNION ALL ".join(f"SELECT 1 FROM {table} WHERE status='running'" for table, _ in sources)
+        + " LIMIT 1"
+    ).fetchone()
     if active:
         return None
-    first = connection.execute("""
-        SELECT id, kind FROM (
-            SELECT id, 'review' AS kind, created_at FROM jobs WHERE status='queued'
-            UNION ALL SELECT id, 'index' AS kind, created_at FROM index_jobs WHERE status='queued'
-        ) ORDER BY created_at, id, kind LIMIT 1
-    """).fetchone()
+    queued = " UNION ALL ".join(
+        f"SELECT id,'{label}' AS kind,created_at FROM {table} WHERE status='queued'"
+        for table, label in sources
+    )
+    first = connection.execute(
+        "SELECT id,kind FROM (" + queued + ") ORDER BY created_at,id,kind LIMIT 1"
+    ).fetchone()
     return first["id"] if first and first["kind"] == kind else None
 
 

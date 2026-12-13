@@ -133,7 +133,10 @@ test('saved comparison pins, finding filters, guarded evidence and deleted-run r
   await expect(result).toHaveCount(0);
   await page.getByLabel('Open review by ID', { exact: true }).fill(baselineId);
   await page.getByRole('button', { name: 'Open review', exact: true }).click();
-  const findings = page.getByLabel('Review findings', { exact: true });
+  const detail = page.getByRole('region', { name: 'Review detail', exact: true });
+  await expect(detail).toContainText(baselineId);
+  await expect(detail).toHaveAttribute('aria-busy', 'false');
+  const findings = detail.getByLabel('Review findings', { exact: true });
   await expect(findings).toContainText('Showing 1 of 1 retained findings');
   await findings.getByLabel('Finding path contains').fill('missing.py');
   await expect(findings).toContainText('Showing 0 of 1 retained findings');

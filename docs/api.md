@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **8A.1**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 46 API operations, including history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **8A.2**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 54 API operations, including persistent evaluations, history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **8A.1**
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.14.0` |
+| Service version | `0.15.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -89,6 +89,14 @@ All paths below are relative to `http://127.0.0.1:8765` unless the port is overr
 | POST | `/api/v1/providers/local-model/inspect` | 200 | Inspect explicit local runtime/model readiness without repository code. |
 | POST | `/api/v1/reviews` | 202 | Capture a scope and persist a queued deterministic review. |
 | GET | `/api/v1/reviews/compare` | 200 | Compare two completed saved runs from one repository registration. |
+| GET | `/api/v1/evaluation-datasets` | 200 | List currently installed bundled dataset metadata. |
+| GET | `/api/v1/evaluation-datasets/{dataset_id}` | 200 | Inspect a source-free dataset manifest and labels. |
+| POST | `/api/v1/evaluations` | 202 | Pin a bundled dataset and enqueue an evaluation. |
+| GET | `/api/v1/evaluations` | 200 | Filter/page persistent evaluation summaries. |
+| GET | `/api/v1/evaluations/{evaluation_id}` | 200 | Inspect original manifest, progress, status and saved report. |
+| POST | `/api/v1/evaluations/{evaluation_id}/cancel` | 200 | Request durable cooperative cancellation. |
+| POST | `/api/v1/evaluations/{evaluation_id}/retry` | 202 | Create a linked evaluation against the same dataset hash. |
+| DELETE | `/api/v1/evaluations/{evaluation_id}` | 200 | Delete a terminal evaluation and collect an unused manifest. |
 | GET | `/api/v1/jobs` | 200 | Paginated job metadata, optionally filtered. |
 | DELETE | `/api/v1/jobs` | 200 | Clear finished history globally or for one repository. |
 | DELETE | `/api/v1/jobs/{job_id}` | 200 | Delete one finished review and dependent data. |
@@ -140,7 +148,7 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.14.0",
+  "service_version": "0.15.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
   "capabilities": ["comparison", "adapter_inspection", "provenance", "context", "search", "indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
@@ -458,7 +466,7 @@ Registrations, canonical paths/filesystem identities, display names, exclusions/
 
 There is no backup HTTP endpoint. With the service stopped, `codetrace-server backup --data-dir <directory>` creates a private consistent SQLite backup. See [database operations](database.md) for migrations and recovery. Removing a registration never deletes its on-disk repository; removing service state/backups is separate local administration.
 
-Review-job submission/status/cancel/retry and persisted deterministic findings are implemented in 4A. Feedback, models and dashboard/editor review controls are implemented below; provenance labels and comparison are implemented below; queued evaluation through HTTP remains planned; the offline 8A.1 CLI is documented below. Both inspection clients still use the same repository IDs and snapshot fingerprints.
+Review-job submission/status/cancel/retry and persisted deterministic findings are implemented in 4A. Feedback, models and dashboard/editor review controls are implemented below; provenance labels and comparison are implemented below; offline and persistent evaluation workflows are documented below. Both inspection clients still use the same repository IDs and snapshot fingerprints.
 
 ## Editor client behaviour (3B)
 
@@ -1308,7 +1316,7 @@ The example request file must contain the `{event: ...}` wrapper. CLI `provenanc
 
 ## Standalone Codex validation lab (7B.2 preparation)
 
-Backend package **0.12.0** introduced `codetrace-codex-lab`. This is an offline experimental CLI, with **no HTTP address, service token, database migration or new API operation**. The current API has **46 operations/37 paths** including 7C.1 comparison; its adapter assessment still reports capture unsupported/disabled. The lab does not ingest events into the backend or enable production attribution.
+Backend package **0.12.0** introduced `codetrace-codex-lab`. This is an offline experimental CLI, with **no HTTP address, service token, database migration or new API operation**. The current API has **54 operations/43 paths** including persistent evaluations; its adapter assessment still reports capture unsupported/disabled. The lab does not ingest events into the backend or enable production attribution.
 
 | Command | Input | Output / failure behavior |
 | --- | --- | --- |
@@ -1421,7 +1429,7 @@ A comparison is not current evidence. Opening either side first GETs `/api/v1/jo
 
 ## Offline evaluation CLI (8A.1; no HTTP operation)
 
-Backend **0.14.0/API 1/schema 7** keeps **46 operations/37 paths**. The `evaluations` CLI calls shared Python services directly and intentionally does not use an API address, HTTP request body, bearer token, cookie/CSRF or service data directory. It works while the service is stopped. No `POST /api/v1/evaluations` route or persisted evaluation job is implemented in this checkpoint; those belong to 8A.2.
+Backend **0.14.0/API 1/schema 7** keeps **46 operations/37 paths**. The `evaluations` CLI calls shared Python services directly and intentionally does not use an API address, HTTP request body, bearer token, cookie/CSRF or service data directory. It works while the service is stopped. 8A.1 added no HTTP operation; 8A.2 below adds persistent service jobs while preserving these offline commands.
 
 | Command | Inputs / output |
 | --- | --- |
@@ -1434,3 +1442,132 @@ The run response/report contains `format_version`, run UUID, execution status/ti
 Exit 0 means the selected cases executed successfully, not that every issue was found. Exit 2 preserves an incomplete/failed/cancelled report, with unfinished known issues still counted as misses. Exit 1 covers setup/input/output errors. Safe codes include EVALUATION_DATASET_NOT_FOUND, EVALUATION_DATASET_INVALID, EVALUATION_OPTIONS_INVALID, EVALUATION_SPLIT_EMPTY, EVALUATION_GIT_FAILED, EVALUATION_CASE_FAILED, EVALUATION_TIMEOUT, EVALUATION_CANCELLED, EVALUATION_OUTPUT_EXISTS and EVALUATION_REPORT_TOO_LARGE; private-file failures use existing file codes. A deadline is cooperative, with existing bounded Git/AST work checked at boundaries.
 
 Precision/recall are draft-label exact rule/anchor proxies, not human-validated model usefulness. Undefined denominators are null. Provenance is `not_evaluated` with null rates. See the [evaluation protocol](evaluation.md) for complete definitions and the [8A.1 walkthrough](stage-8a-1.md) for examples.
+
+## Persistent evaluation jobs (8A.2)
+
+Backend **0.15.0/API 1/schema 8** adds **8 operations**, bringing the API to **54 operations/43 paths**. Evaluations use named bundled synthetic datasets and the existing deterministic runner/scorer. No repository registration, model, custom dataset path or source upload is required or accepted. Schema 8 stores original source-free manifests and job/report metadata; schema-7 upgrade creates a private backup.
+
+All operations require bearer authentication or the existing browser-session read/write guards. Cookie writes need exact Origin plus CSRF; reads need the existing Origin/session proof. Common safe error envelopes, request IDs, no-store and body bounds apply. There is no automatic mutation retry. Idempotency keys are scoped to evaluation submission/retry, stored hashed, and never included in results.
+
+### GET /api/v1/evaluation-datasets
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluation-datasets`. **Body:** none. Query `limit` defaults 20, range 1–100; `offset` defaults 0, range 0–100000.
+
+Returns **200** `{items, total, limit, offset}` for currently installed bundles. Each summary includes format/id/version/title, license/labelling provenance and limitations, SHA-256, whole-corpus case/split/label counts and known-issue count. Pagination is over sorted dataset IDs. This read does not insert dataset rows. It describes installed bundles; saved jobs retain their original manifests separately.
+
+### GET /api/v1/evaluation-datasets/{dataset_id}
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluation-datasets/python-review-v1`. **Body/query:** none. Dataset IDs match `[a-z][a-z0-9_-]{0,63}`; unknown valid IDs return **404 EVALUATION_DATASET_NOT_FOUND**.
+
+Returns **200** the summary plus `cases`: ID/split/title/label/rationale/tags, expected issue IDs/kinds/rule identities/path/ranges/explanations, limits and paths. Before/after source is omitted. The corpus is public synthetic package data; its labels remain draft and not independently reviewed.
+
+### POST /api/v1/evaluations
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations`. Optional `Idempotency-Key`: existing 8–128 character ASCII letters/digits/underscore/hyphen contract. Duplicate key headers are rejected. **JSON body:**
+
+```json
+{
+  "dataset_id": "python-review-v1",
+  "split": "development",
+  "provider": "deterministic",
+  "timeout_seconds": 60,
+  "expected_sha256": null
+}
+```
+
+| Field | Contract |
+| --- | --- |
+| `dataset_id` | Required bundled ID, with the identifier pattern above. No filesystem path/import. |
+| `split` | `development` default, `held_out` or `all`; an empty split is rejected. |
+| `provider` | Only `deterministic`, also the default. Model parameters and unknown fields return 422. |
+| `timeout_seconds` | Strict integer 1–300, default 60. Cooperative execution deadline; it excludes queue waiting. Existing bounded Git/AST work can finish before observing cancellation/deadline. |
+| `expected_sha256` | Optional null or lowercase 64-character SHA-256 from catalog/detail. A mismatch returns 409 before enqueue. |
+
+Returns **202 EvaluationJob**. Submission pins original dataset hash/version/manifest, evaluator version/policy and normalized options in the same transaction as the queued job. Identical key/body/retry-parent replays return the same ID, including a terminal result; differing request identity returns **409 IDEMPOTENCY_CONFLICT**. Replay does not rerun work. Queued/running evaluations share the service's FIFO and capacity with reviews/indexes.
+
+Every detail response has:
+
+| Fields | Meaning |
+| --- | --- |
+| `id`, `kind` | Stable UUID; kind is `evaluation`. The saved report uses the same UUID. |
+| `status`, `stage` | queued/running/completed/failed/cancelled/interrupted; stage is `evaluating` while active, otherwise null. |
+| `dataset_sha256`, `dataset` | Original pinned hash and complete source-free historical manifest. |
+| `options`, `backend_version`, `matching_policy` | Original dataset/split/provider/deadline/hash precondition and queued evaluator identity. |
+| `processed_cases`, `total_cases` | Attempted cases and selected-case total. Not-run cases do not increase progress. |
+| `cancel_requested`, `retry_of` | Durable cancellation state and optional parent UUID. |
+| `created_at`, `started_at`, `finished_at` | Timezone-aware lifecycle timestamps; start/finish may be null. |
+| `error_code`, `error_message` | Safe terminal diagnostics, otherwise null. |
+| `result` | Null until a report is retained, or the typed evaluation report described below. |
+
+The report contains format/id/execution status/timestamps/duration, original dataset summary, split/configuration/environment, matching policy/metric basis/limitations, aggregate metrics, explicit unevaluated provenance and per-case statuses/checks/skips/findings/scores/matches/misses. See [metric definitions](evaluation.md). Dataset metadata describes the whole corpus; metrics and outcomes describe the selected split. Findings/labels are public synthetic metadata, with no raw source/diff/prompt/private root/token stored. All report fields are defined in authenticated OpenAPI and the generated shared contract.
+
+### GET /api/v1/evaluations
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations`. **Body:** none.
+
+| Query | Contract |
+| --- | --- |
+| `limit`, `offset` | Default 20/0; limit 1–50, offset 0–100000. |
+| `dataset_id` | Optional valid identifier; filters retained dataset ID. |
+| `status` | Optional queued/running/completed/failed/cancelled/interrupted. |
+| `split` | Optional submitted selection: development/held_out/all. |
+
+Returns **200** `{items, total, limit, offset}`, newest creation/UUID first. Summaries have the detail fields except `result`; `dataset` omits the per-case manifest. The SQL projection omits result JSON. Filters narrow this listing only, not deletion or report denominators. Unknown valid filter values return empty pages when no record matches; malformed/enumeration values return 422.
+
+### GET /api/v1/evaluations/{evaluation_id}
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations/<UUID>`. **Body/query:** none. Returns **200 EvaluationJob**, or **404 EVALUATION_NOT_FOUND** after deletion or for an unknown UUID; malformed UUID is 422.
+
+Inspection reads retained metadata and does not run the evaluator or re-read fixture source. Completed reports remain available after restart. Before execution, queued jobs check the installed dataset/evaluator against the original pin; an unavailable/changed asset or evaluator fails visibly. Formerly running jobs become interrupted on restart, or cancelled if cancellation was already requested. There is no per-case resume. Corrupt/incompatible retained data returns **409 EVALUATION_UNAVAILABLE**, without echoing its payload.
+
+A successful execution is completed even with false positives/misses. Case failures or timeout produce a failed job with a completed-with-errors/timed-out report. A cooperative cancellation can retain a cancelled partial report. Selected known issues remain in report denominators even when not run. Fatal/invalid/oversized reports have no retained result. Stored responses include metadata within the 4 MiB bound; no report is silently truncated. Existing history retention does not prune evaluations.
+
+### POST /api/v1/evaluations/{evaluation_id}/cancel
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations/<UUID>/cancel`. **Body:** none. Returns **200 EvaluationJob**. Queued work becomes cancelled immediately, with no result. Running work records cancellation and signals its active worker. Cancellation is cooperative; inspect until terminal. Already terminal jobs are returned unchanged.
+
+A cancellation accepted before final commit wins over completion. If a completed report had already been calculated, it is discarded rather than attached as successful to a cancelled job. Graceful service shutdown marks active work interrupted and preserves queued jobs. Abrupt termination is recovered on the next startup.
+
+### POST /api/v1/evaluations/{evaluation_id}/retry
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations/<UUID>/retry`. **Body:** none. Optional Idempotency-Key follows the same contract as submission. Returns **202 EvaluationJob** with a new ID and `retry_of`.
+
+Only failed/cancelled/interrupted jobs can be retried; other states return **409 JOB_NOT_RETRYABLE**. Retry keeps the original dataset hash/split/provider/deadline, captures the installed evaluator version and starts the selected split again. Changed/unavailable original datasets fail the hash precondition; use a new explicit submission to choose changed data. It does not mutate the parent report. Deleting a parent later sets surviving retry_of links to null.
+
+### DELETE /api/v1/evaluations/{evaluation_id}
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations/<UUID>`. **Body:** none. Returns **200**:
+
+```json
+{"deleted_evaluations": 1, "deleted_datasets": 1}
+```
+
+`deleted_datasets` is 0 when another job still references the manifest, otherwise 1. Queued/running work returns **409 EVALUATION_ACTIVE**; cancel and wait first. Deletion removes the active report/key and collects an unreferenced manifest, while bundled source remains installed. A later submission can reuse the deleted key. It does not delete repositories, review/index history, source labels, independent exports or backups. Repeated deletion of a missing UUID returns 404. The CLI requires `--yes` for this operation.
+
+### Evaluation lifecycle errors and CLI
+
+| Status / code | Meaning |
+| --- | --- |
+| 400 / 401 / 403 / 422 | Existing header/authentication/Origin/CSRF/body/parameter validation guards. |
+| 404 EVALUATION_DATASET_NOT_FOUND / EVALUATION_NOT_FOUND | Unknown installed dataset or missing retained evaluation. |
+| 409 EVALUATION_DATASET_CHANGED | Hash precondition mismatch, or queued inputs unavailable/changed; worker failures are stored on the job. |
+| 400 EVALUATION_SPLIT_EMPTY / 409 EVALUATION_DATASET_INVALID | Empty selection or invalid bundled dataset. |
+| 409 EVALUATION_ACTIVE / JOB_NOT_RETRYABLE | Lifecycle guard for delete/retry. |
+| 409 IDEMPOTENCY_CONFLICT | Key belongs to different normalized request/retry parent. |
+| 409 EVALUATION_DATASET_LIMIT / QUEUE_FULL / JOB_LIMIT | 100 dataset manifests, 100 pending jobs or 1,000 total jobs reached; job caps cover all three job families. |
+| 409 EVALUATION_UNAVAILABLE | Retained data cannot be decoded/validated. Preserve it before recovery. |
+| 413 RESPONSE_TOO_LARGE | Encoded read exceeds 4 MiB; reduce page size. |
+| 503 SERVICE_STOPPING / DATABASE_ERROR | Existing safe service/storage failure handling. |
+
+Worker-only codes include EVALUATION_CONFIGURATION_CHANGED, EVALUATION_TIMEOUT, EVALUATION_CASE_FAILED, EVALUATION_RESULT_INVALID, EVALUATION_REPORT_TOO_LARGE and EVALUATION_FAILED, plus existing service-stop/restart diagnostics. Failed/time-limited runs must be inspected through their job/result; a POST that successfully enqueued work still returns 202.
+
+```sh
+backend/.venv/bin/codetrace-server evaluations catalog --dataset-id python-review-v1 --data-dir /tmp/codetrace-stage8a2
+backend/.venv/bin/codetrace-server evaluations start python-review-v1 --split all --idempotency-key evaluation-demo-001 --data-dir /tmp/codetrace-stage8a2
+evaluation_id='<returned evaluation UUID>'
+backend/.venv/bin/codetrace-server evaluations wait "$evaluation_id" --timeout 60 --data-dir /tmp/codetrace-stage8a2
+backend/.venv/bin/codetrace-server evaluations show "$evaluation_id" --data-dir /tmp/codetrace-stage8a2
+backend/.venv/bin/codetrace-server evaluations list --status completed --split all --limit 20 --offset 0 --data-dir /tmp/codetrace-stage8a2
+```
+
+Service commands use normal discovery/authentication and reject a backend lacking the evaluations capability. `show`/`wait --output NEWPATH` creates a private exclusive 0600 JSON export containing the job and nested result. Existing output destinations are refused. `wait` exits 0 only for completed, 2 for unsuccessful terminal jobs; waiting timeout is an error without cancelling backend work. `cancel UUID`, `retry UUID [--idempotency-key KEY]`, and `delete UUID --yes` expose the lifecycle above. Offline `datasets`, `dataset` and `run` remain direct Python commands without service options. Dashboard/model evaluation controls follow in 8A.3. See the [8A.2 walkthrough](stage-8a-2.md).

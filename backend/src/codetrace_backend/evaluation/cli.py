@@ -1,18 +1,15 @@
-import json
-import os
 from pathlib import Path
 
 from ..errors import ServiceError
-from ..files import open_private
 from .datasets import DATASETS, dataset_summary, load_dataset
+from .remote_cli import add_actions
+from .reporting import encode_report, write_report
 from .runner import run_dataset
 
-MAX_REPORT_BYTES = 4 * 1024 * 1024
 
-
-def add_commands(commands):
+def add_commands(commands, common):
     command = commands.add_parser(
-        "evaluations", help="Evaluate bundled synthetic fixtures offline; no running service"
+        "evaluations", help="Run offline fixtures or manage persistent service evaluations"
     )
     actions = command.add_subparsers(dest="evaluation_action", required=True)
     actions.add_parser("datasets", help="List bundled dataset metadata and label limitations")
@@ -31,25 +28,7 @@ def add_commands(commands):
         type=Path,
         help="Create a new private JSON report; existing destinations are never overwritten",
     )
-
-
-def encode_report(payload: dict) -> str:
-    encoded = json.dumps(payload, indent=2, allow_nan=False) + "\n"
-    if len(encoded.encode("utf-8")) > MAX_REPORT_BYTES:
-        raise ServiceError("EVALUATION_REPORT_TOO_LARGE", "Evaluation report exceeds 4 MiB.")
-    return encoded
-
-
-def write_report(path: Path, encoded: str) -> None:
-    descriptor = open_private(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-    except BaseException:
-        path.unlink(missing_ok=True)
-        raise
+    add_actions(actions, common)
 
 
 def execute(args) -> tuple[dict, int]:

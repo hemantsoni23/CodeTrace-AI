@@ -2,7 +2,7 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental indexing, filename/symbol/identifier search, checked source excerpts, and explainable AST/related context are available. Preview context without a model, then explicitly select it for local-model reviews. Explicit snapshot-bound human/AI self-report labels and evidence views are available. A dated Codex capability assessment and metadata-only hook-example inspection are available. Compare completed saved runs in the dashboard, VS Code or CLI with disclosed matching limits. Filter findings by severity, category, rule and path without changing saved results or comparison totals. An offline deterministic evaluation CLI runs a versioned 24-case synthetic dataset and reports exact rule/anchor scores, misses, skips and execution failures. Live capture, queued evaluation jobs and dashboard evaluation remain planned.
+**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental indexing, filename/symbol/identifier search, checked source excerpts, and explainable AST/related context are available. Preview context without a model, then explicitly select it for local-model reviews. Explicit snapshot-bound human/AI self-report labels and evidence views are available. A dated Codex capability assessment and metadata-only hook-example inspection are available. Compare completed saved runs in the dashboard, VS Code or CLI with disclosed matching limits. Filter findings by severity, category, rule and path without changing saved results or comparison totals. An offline deterministic evaluation CLI runs a versioned 24-case synthetic dataset and reports exact rule/anchor scores, misses, skips and execution failures. Persistent evaluation jobs and reports are available through the API and CLI. Live capture and dashboard/model evaluation remain planned.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
@@ -106,7 +106,7 @@ flowchart TD
 
 **Stage 5 is implemented.** Choose the default offline deterministic reviewer or an explicitly selected local model. The dashboard lists installed models after local-only confirmation and requires a selected-model readiness check. VS Code provides **CodeTrace: Start Local Model Review**, with runtime, confirmation, model and scope prompts. CLI/API use the same persistent jobs, safe failure states and validated evidence. No provider fallback occurs.
 
-Backend **0.14.0**, API **1**, schema **7**; dashboard **0.9.0**, extension **0.9.0**. Schema upgrades preserve history with a private backup; 0.13.0 → 0.14.0 needs no migration. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
+Backend **0.15.0**, API **1**, schema **8**; dashboard **0.9.0**, extension **0.9.0**. Schema upgrades preserve history with a private backup; 0.14.0 → 0.15.0 adds evaluation tables with a private pre-migration backup. CodeTrace does not install, download or choose a model. Follow the [5B setup and testing walkthrough](docs/stage-5b.md) to connect your separately installed Ollama and use both-client controls. The [5A walkthrough](docs/stage-5a.md) documents the provider/CLI contract.
 
 An initial **Qwen2.5-Coder 7B** sample on an M4/24 GB Mac completed four tiny reviews in about **8–10 seconds** each. It identified intended issues but also produced a false positive and misleading categories. See the [configuration, exact examples and manual judgment](docs/model-verification.md). Suggestions require review; this sample is not an accuracy benchmark.
 ```mermaid
@@ -126,7 +126,7 @@ flowchart TD
 
 ## Inspect Python structure
 
-Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. **6B completes Stage 6** with search, checked source, and optional review context. Current versions: backend **0.14.0/API 1/schema 7**, dashboard/extension **0.9.0**.
+Checkpoint **6A** adds explicit saved-file indexing in **Repository → Index**, with progress, cancel/retry, paged file metadata and confirmed clearing. It extracts functions/classes, imports and candidate call names; unchanged hashes reuse cached metadata. Full source is not stored, and reviews remain usable without an index. **6B completes Stage 6** with search, checked source, and optional review context. Current versions: backend **0.15.0/API 1/schema 8**, dashboard/extension **0.9.0**.
 
 ```sh
 backend/.venv/bin/codetrace-server index start "$repo_id" --data-dir /tmp/codetrace-stage6a
@@ -173,7 +173,7 @@ flowchart TD
     Model --> History["Retain context references, no raw prompt or source"]
 ```
 
-Refresh older indexes after upgrading to populate identifier terms. Search is bounded metadata retrieval with heuristic scores; candidate relationships do not resolve Python dependencies. Related source is context, and cannot be used as a finding location. Model suggestions can still be wrong. See the [API reference](docs/api.md) for all **46 operations** and [6B guide](docs/stage-6b.md) for commands and expected results.
+Refresh older indexes after upgrading to populate identifier terms. Search is bounded metadata retrieval with heuristic scores; candidate relationships do not resolve Python dependencies. Related source is context, and cannot be used as a finding location. Model suggestions can still be wrong. See the [API reference](docs/api.md) for all **54 operations** and [6B guide](docs/stage-6b.md) for commands and expected results.
 
 ## Label the source of a change
 
@@ -262,11 +262,38 @@ flowchart LR
 
 The initial all-case run matched **8 of 15 known issues**, missed **7**, and returned **1 false positive** plus **1 unscored ambiguous warning**. These are exact rule/anchor proxy scores against implementation-authored draft labels, not independently judged accuracy or model-quality evidence. The public held-out split is not a blind benchmark. Skipped/unfinished known issues remain misses; ambiguous cases stay outside precision/recall. Provenance metrics are explicitly unevaluated.
 
-Follow the [8A.1 walkthrough](docs/stage-8a-1.md) to run/export results and the [evaluation protocol](docs/evaluation.md) for matching, denominators, label limitations and actual sample results. Persistent evaluation jobs/API are **8A.2**; dashboard/model evaluation controls follow after that.
+Follow the [8A.1 walkthrough](docs/stage-8a-1.md) to run/export results and the [evaluation protocol](docs/evaluation.md) for matching, denominators, label limitations and actual sample results. Persistent evaluation jobs/API are implemented in **8A.2** below; dashboard/model evaluation controls follow in 8A.3.
+
+## Save evaluation jobs and reports
+
+Checkpoint **8A.2** adds persistent deterministic evaluations through the authenticated service. Start the backend explicitly, then enqueue a job without registering a repository or configuring a model:
+
+```sh
+backend/.venv/bin/codetrace-server evaluations catalog --data-dir /tmp/codetrace-stage8a2
+backend/.venv/bin/codetrace-server evaluations start python-review-v1 --split all --data-dir /tmp/codetrace-stage8a2
+evaluation_id='<returned evaluation UUID>'
+backend/.venv/bin/codetrace-server evaluations wait "$evaluation_id" --timeout 60 --data-dir /tmp/codetrace-stage8a2
+backend/.venv/bin/codetrace-server evaluations list --status completed --data-dir /tmp/codetrace-stage8a2
+```
+
+The service must be running with that data directory; follow the [8A.2 walkthrough](docs/stage-8a-2.md) for startup, upgrade, cancellation/retry, restart, private export and confirmed deletion. `evaluations run` keeps its existing offline behavior. Service jobs use `start`, `list`, `show`, `wait`, `cancel`, `retry` and `delete`; `catalog` inspects the running service's datasets.
+
+```mermaid
+flowchart TD
+    Client["Authenticated CLI or API"] --> Submit["Pin dataset hash, evaluator and options"]
+    Submit --> Store[("SQLite job and source-free dataset manifest")]
+    Store --> Queue["One FIFO: reviews, indexes and evaluations"]
+    Queue --> Runner["Shared synthetic fixture runner and scorer"]
+    Runner --> Store
+    Store --> Result["Progress and saved reports across restart"]
+    Result --> Inspect["Inspect, cancel, retry or delete explicitly"]
+```
+
+Dataset metadata, progress and reports persist independently of repository registrations and review retention. Queued work survives restart; interrupted work requires explicit retry. A changed dataset/evaluator is disclosed before execution. Complete reports retain the draft-label scoring limits; execution success does not mean perfect recall. This checkpoint adds **8 API operations** and schema **8**, with no new dependency or model/agent call. Dashboard evaluation controls follow in 8A.3.
 
 ## Architecture roadmap
 
-The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, optional local-model review, both-client controls and an initial real-model sample are implemented. Stage 6 implements incremental saved-file indexing and bounded, explainable related-context retrieval. Explicit self-report labels and fixture provenance contracts are implemented in 7A. Saved-run comparison and finding filters are implemented in 7C. An offline deterministic evaluation foundation is available in 8A.1. Real adapters, queued/model evaluations and dashboard evaluation remain planned.
+The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, optional local-model review, both-client controls and an initial real-model sample are implemented. Stage 6 implements incremental saved-file indexing and bounded, explainable related-context retrieval. Explicit self-report labels and fixture provenance contracts are implemented in 7A. Saved-run comparison and finding filters are implemented in 7C. 8A.1–8A.2 provide offline and persistent deterministic evaluations. Real adapters and dashboard/model evaluation remain planned.
 
 ```mermaid
 flowchart LR
@@ -464,7 +491,7 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | 5 | Optional validated local-model review | 5A–5B complete: validated provider, all-client controls and a documented real-model sample. |
 | 6 | Incremental indexing and explainable related-context retrieval | 6A–6B complete: index jobs, search, checked source and optional AST/related review context. |
 | 7 | Source evidence, opt-in provenance adapter, and run comparison | 7A/7B.1/7C.1–7C.2 implemented. 7B.2 live validation awaits configuration opt-in; evaluation proceeds independently in Stage 8. |
-| 8 | Labelled evaluation jobs, dashboard comparisons, and hardening | 8A.1 implemented: synthetic corpus, exact scoring and offline CLI. 8A.2 persistent evaluation jobs/API next; dashboard/model comparisons and 8B hardening follow. |
+| 8 | Labelled evaluation jobs, dashboard comparisons, and hardening | 8A.1–8A.2 implemented: synthetic corpus, exact scoring, offline CLI and persistent evaluation API/jobs. 8A.3 dashboard/model controls next; 8B hardening follows. |
 | 9 | Accessible clients, fresh installation/upgrade, documentation, and demo | Planned. |
 
 Each stage is split into small runnable checkpoints in the [delivery plan](docs/stages.md). Focused tests accompany implementation; the broader evaluation milestone follows the review/context work. The roadmap is estimated at 12–16 working weeks, with actual duration dependent on implementation and validation. No accuracy or performance claims are made before measurement.

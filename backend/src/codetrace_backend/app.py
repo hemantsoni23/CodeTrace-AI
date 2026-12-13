@@ -18,6 +18,7 @@ from .comparison import ComparisonService, comparison_router
 from .config import Settings
 from .dashboard import mount_dashboard
 from .errors import ServiceError
+from .evaluation.service import EvaluationService, evaluation_router
 from .history import HistoryStore, history_router
 from .indexing.service import IndexService, index_router
 from .jobs_store import JobStore
@@ -63,6 +64,7 @@ def create_app(
     worker = ReviewWorker(jobs, repositories)
     reviews = ReviewService(jobs, repositories, worker)
     indexes = IndexService(worker.index_store, repositories, worker)
+    evaluations = EvaluationService(worker.evaluation_store, worker)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -93,6 +95,7 @@ def create_app(
     app.state.review_worker = worker
     app.state.review_service = reviews
     app.state.index_service = indexes
+    app.state.evaluation_service = evaluations
 
     @app.exception_handler(ServiceError)
     async def service_error(request: Request, exc: ServiceError):
@@ -169,6 +172,7 @@ def create_app(
             instance_id=instance,
             uptime_seconds=max(0, int(time.monotonic() - started)),
             capabilities=[
+                "evaluations",
                 "comparison",
                 "adapter_inspection",
                 "provenance",
@@ -262,6 +266,7 @@ def create_app(
     app.include_router(history_router(HistoryStore(database), authenticate, authenticate_write))
     app.include_router(comparison_router(ComparisonService(database), authenticate))
     app.include_router(index_router(indexes, authenticate, authenticate_write))
+    app.include_router(evaluation_router(evaluations, authenticate, authenticate_write))
     app.include_router(
         provenance_router(
             ProvenanceService(database, repositories), authenticate, authenticate_write

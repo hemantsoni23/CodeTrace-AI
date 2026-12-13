@@ -63,7 +63,11 @@ class IndexService:
 
     async def cancel(self, identifier):
         job = await asyncio.to_thread(self.store.cancel, identifier)
-        if self.worker.current_job == identifier and job["status"] == "running":
+        if (
+            self.worker.current_kind == "index"
+            and self.worker.current_job == identifier
+            and job["status"] == "running"
+        ):
             self.worker.cancel_flag.set()
         return job
 

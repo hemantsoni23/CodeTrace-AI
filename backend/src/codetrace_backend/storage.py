@@ -161,6 +161,32 @@ MIGRATIONS = (
             "CREATE INDEX provenance_events_snapshot ON provenance_events(repository_id,snapshot_hash)",
         ),
     ),
+    Migration(
+        8,
+        (
+            """CREATE TABLE evaluation_datasets (
+                sha256 TEXT PRIMARY KEY, id TEXT NOT NULL, version INTEGER NOT NULL,
+                manifest_json TEXT NOT NULL, created_at TEXT NOT NULL
+            )""",
+            """CREATE TABLE evaluation_jobs (
+                id TEXT PRIMARY KEY,
+                dataset_sha256 TEXT NOT NULL REFERENCES evaluation_datasets(sha256),
+                status TEXT NOT NULL CHECK(status IN ('queued','running','completed','failed','cancelled','interrupted')),
+                stage TEXT CHECK(stage='evaluating'),
+                split TEXT NOT NULL CHECK(split IN ('development','held_out','all')),
+                options_json TEXT NOT NULL, backend_version TEXT NOT NULL, matching_policy TEXT NOT NULL,
+                processed_cases INTEGER NOT NULL DEFAULT 0 CHECK(processed_cases>=0),
+                total_cases INTEGER NOT NULL CHECK(total_cases BETWEEN 1 AND 100),
+                request_hash TEXT NOT NULL, idempotency_hash TEXT UNIQUE,
+                retry_of TEXT REFERENCES evaluation_jobs(id) ON DELETE SET NULL,
+                cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK(cancel_requested IN (0,1)),
+                created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+                error_code TEXT, error_message TEXT, result_json TEXT
+            )""",
+            "CREATE INDEX evaluation_jobs_queue ON evaluation_jobs(status,created_at,id)",
+            "CREATE INDEX evaluation_jobs_dataset ON evaluation_jobs(dataset_sha256,created_at,id)",
+        ),
+    ),
 )
 
 
@@ -317,6 +343,13 @@ class Database:
                     ).fetchone()
                     connection.execute(
                         "SELECT snapshot_hash,payload_json FROM provenance_events LIMIT 1"
+                    ).fetchone()
+                if MIGRATIONS[-1].version >= 8:
+                    connection.execute(
+                        "SELECT sha256,manifest_json FROM evaluation_datasets LIMIT 1"
+                    ).fetchone()
+                    connection.execute(
+                        "SELECT status,options_json,result_json FROM evaluation_jobs LIMIT 1"
                     ).fetchone()
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ServiceError(

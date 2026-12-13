@@ -15,6 +15,8 @@ from .config import Settings, default_data_dir
 from .errors import ServiceError
 from .evaluation.cli import add_commands as add_evaluation_commands
 from .evaluation.cli import execute as execute_evaluation
+from .evaluation.remote_cli import OFFLINE_ACTIONS
+from .evaluation.remote_cli import execute as execute_remote_evaluation
 from .files import read_token
 from .indexing.cli import add_commands as add_index_commands
 from .indexing.cli import execute as execute_index
@@ -142,14 +144,14 @@ def parser() -> argparse.ArgumentParser:
     add_review_commands(commands, common)
     add_index_commands(commands, common)
     add_provenance_commands(commands, common)
-    add_evaluation_commands(commands)
+    add_evaluation_commands(commands, common)
     return result
 
 
 def main() -> None:
     args = parser().parse_args()
     try:
-        if args.command == "evaluations":
+        if args.command == "evaluations" and args.evaluation_action in OFFLINE_ACTIONS:
             payload, code = execute_evaluation(args)
             print(json.dumps(payload, indent=2, allow_nan=False))
             if code:
@@ -181,6 +183,8 @@ def main() -> None:
             payload = execute_provenance(client, args)
         elif args.command == "index":
             payload = execute_index(client, args)
+        elif args.command == "evaluations":
+            payload = execute_remote_evaluation(client, args)
         else:
             payload = client.request("GET", "/api/v1/schema")
         print(json.dumps(payload, indent=2))
@@ -189,6 +193,8 @@ def main() -> None:
             and args.job_action == "wait"
             or args.command == "index"
             and args.index_action == "wait"
+            or args.command == "evaluations"
+            and args.evaluation_action == "wait"
         ) and payload["status"] != "completed":
             raise SystemExit(2)
     except ServiceError as exc:

@@ -1,6 +1,6 @@
 # Local database operations
 
-The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention schema **4** added provider configuration and waiting-state metadata; schema **5** adds index jobs and file/symbol/generation metadata; schema **6** adds identifier frequencies and optional review-context configuration; current schema **7** adds source labels and provenance evidence metadata. Full source, diffs, prompts, raw exception text, and token values are not stored.
+The backend initialises `codetrace.sqlite3` in its configured private data directory before publishing service readiness. Schema version 1 introduced registrations and shared selection. Schema **2** added persistent review jobs and findings; schema **3** added explicit feedback/retention schema **4** added provider configuration and waiting-state metadata; schema **5** adds index jobs and file/symbol/generation metadata; schema **6** adds identifier frequencies and optional review-context configuration; schema **7** adds source labels and provenance evidence metadata; current schema **8** adds pinned evaluation dataset manifests and jobs/reports. Full source, diffs, prompts, raw exception text, and token values are not stored.
 
 ## Schema and migration contract
 
@@ -16,7 +16,7 @@ Root and Git metadata identity are checked again when reading. A missing/replace
 
 ## Upgrade from 2A
 
-Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 7. The access token remains valid. Browser sessions are recreated after restart.
+Stop the old service, update/install the locked environment, then start using the same data directory. Version 2A has token/discovery/lock files but no repository database; the first current start creates schema 8. The access token remains valid. Browser sessions are recreated after restart.
 
 ```sh
 backend/.venv/bin/codetrace-server stop --data-dir /tmp/codetrace-stage2a
@@ -126,3 +126,14 @@ Dashboard/extension 0.9.0 consume these transient comparisons in 7C.2. Pins and 
 8A.1 retains schema 7 and adds no evaluation table/migration. The versioned synthetic dataset and labels are packaged resources; evaluations run synchronously through shared services without reading/writing the service database or review queue. Temporary synthetic indexes/worktrees are deleted per case. Optional private JSON exports are independent files, outside review retention, registration cascades and service backups. Existing data/IDs are unchanged by a 0.13.0 → 0.14.0 upgrade.
 
 Persistent evaluation datasets/jobs/runs with shared API lifecycle are the next checkpoint, 8A.2. No offline export is silently imported into existing history. See the [8A.1 guide](stage-8a-1.md) and [evaluation protocol](evaluation.md).
+
+
+## Schema 8: persistent evaluations
+
+Backend 0.15.0 adds `evaluation_datasets(sha256, id, version, manifest_json, created_at)` and `evaluation_jobs` with a foreign-key reference to the pinned manifest, lifecycle/stage/split/options, evaluator/policy versions, progress, request/idempotency hashes, retry parent, cancellation, timestamps, safe errors and result JSON. No existing review/index/provenance table is rebuilt. Schema-7 upgrade creates a private `.v7.*.bak` and preserves prior data/token; older binaries reject schema 8 rather than downgrade it.
+
+The manifest is inserted atomically with its first queued job. It contains source-free public corpus metadata, labels and anchors; raw before/after code remains packaged fixture data. The worker requires the original dataset hash/version and evaluator configuration before running. Reports are typed, bound to the job/manifest and checked against aggregate counts before persistence. The complete response, including pinned metadata, stays within 4 MiB; oversized/invalid results fail without a stored report. Lists omit result JSON from their SQL projection.
+
+Evaluation, review and index tables participate in one FIFO claim/capacity transaction: maximum 100 queued/running and 1,000 retained jobs combined. At most 100 dataset manifests are retained. Evaluation progress/final reports persist; restart preserves queued work and marks running work interrupted or previously requested cancellation as cancelled. There is no automatic per-case resume or evaluation retention policy.
+
+Review clear/prune, index clear and repository removal leave evaluations intact. `DELETE /api/v1/evaluations/{id}` refuses queued/running work, removes a terminal row and its key/report, sets child retry_of links to null, then deletes its manifest only when no evaluation references it. Bundled source stays installed; independent backups/exports can retain prior data. The [8A.2 walkthrough](stage-8a-2.md) covers startup/upgrade, saved reports, lifecycle and deletion.

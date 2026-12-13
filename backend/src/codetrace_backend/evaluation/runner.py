@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -84,6 +85,7 @@ def run_dataset(
     *,
     timeout_seconds: int = 60,
     cancel: threading.Event | None = None,
+    progress: Callable[[int, int], None] | None = None,
 ) -> dict:
     if (
         split not in {"development", "held_out", "all"}
@@ -179,6 +181,8 @@ def run_dataset(
                 "score": score_case(case, findings, snapshot),
             }
         )
+        if progress and status != "not_run":
+            progress(len(outcomes), len(selected))
     status = (
         "completed_with_errors"
         if any(case["status"] == "failed" for case in outcomes)

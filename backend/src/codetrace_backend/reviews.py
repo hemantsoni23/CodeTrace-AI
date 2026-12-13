@@ -11,6 +11,8 @@ from pydantic import AwareDatetime
 
 from .context_models import ContextOptions
 from .errors import ServiceError
+from .evaluation.executor import EvaluationExecutor
+from .evaluation.store import EvaluationStore
 from .history import HistoryStore
 from .indexing.builder import IndexBuilder
 from .indexing.store import IndexStore
@@ -50,18 +52,22 @@ class ReviewWorker:
     def __init__(self, store: JobStore, repositories: RepositoryService):
         self.store, self.repositories = store, repositories
         self.index_store = IndexStore(store.database)
+        self.evaluation_store = EvaluationStore(store.database)
+        self.evaluator = EvaluationExecutor(self.evaluation_store)
         self.indexer = IndexBuilder(self.index_store, repositories)
         self.context = ReviewContext(self.index_store, repositories)
         self.wakeup = asyncio.Event()
         self.stopping = False
         self.unavailable = False
         self.current_job: str | None = None
+        self.current_kind: str | None = None
         self.cancel_flag = threading.Event()
         self.task: asyncio.Task | None = None
 
     async def start(self, *, enabled: bool = True) -> None:
         await asyncio.to_thread(self.store.recover)
         await asyncio.to_thread(self.index_store.recover)
+        await asyncio.to_thread(self.evaluation_store.recover)
         await asyncio.to_thread(HistoryStore(self.store.database).prune)
         if enabled:
             self.task = asyncio.create_task(self.run(), name="codetrace-review-worker")
@@ -93,12 +99,20 @@ class ReviewWorker:
 
     async def process_one(self) -> bool:
         job = await asyncio.to_thread(self.store.claim)
-        indexing = job is None
-        if indexing:
+        kind = "review"
+        if job is None:
+            kind = "index"
             job = await asyncio.to_thread(self.index_store.claim)
         if job is None:
+            kind = "evaluation"
+            job = await asyncio.to_thread(self.evaluation_store.claim)
+        if job is None:
             return False
-        store = self.index_store if indexing else self.store
+        indexing, evaluating = kind == "index", kind == "evaluation"
+        store = (
+            self.evaluation_store if evaluating else self.index_store if indexing else self.store
+        )
+        self.current_kind = kind
         self.current_job = identifier = job["id"]
         self.cancel_flag = threading.Event()
         if self.stopping or job["cancel_requested"]:
@@ -108,6 +122,16 @@ class ReviewWorker:
             if latest["cancel_requested"]:
                 self.cancel_flag.set()
             checkpoint(self.cancel_flag)
+            if evaluating:
+                result = await asyncio.to_thread(self.evaluator.run, job, self.cancel_flag)
+                await asyncio.to_thread(
+                    store.finish,
+                    identifier,
+                    result=result,
+                    **self.evaluator.outcome(result, self.stopping),
+                )
+                self.unavailable = False
+                return True
             if indexing:
                 result = await asyncio.to_thread(self.indexer.build, job, self.cancel_flag)
                 checkpoint(self.cancel_flag)
@@ -185,18 +209,32 @@ class ReviewWorker:
                 if indexing
                 else {}
             )
-            safe_errors = {**SAFE_JOB_ERRORS, **index_errors}
+            evaluation_errors = (
+                {
+                    "EVALUATION_DATASET_CHANGED": "The pinned dataset is unavailable or changed. Start a new evaluation explicitly.",
+                    "EVALUATION_CONFIGURATION_CHANGED": "The evaluator version changed. Retry explicitly with the installed evaluator.",
+                    "EVALUATION_RESULT_INVALID": "The evaluation report failed validation; no result was saved.",
+                    "EVALUATION_REPORT_TOO_LARGE": "The evaluation report exceeded 4 MiB; no result was saved.",
+                }
+                if evaluating
+                else {}
+            )
+            safe_errors = {**SAFE_JOB_ERRORS, **index_errors, **evaluation_errors}
             code = (
                 error.code
                 if isinstance(error, ServiceError) and error.code in safe_errors
                 else "INDEX_FAILED"
                 if indexing
+                else "EVALUATION_FAILED"
+                if evaluating
                 else "REVIEW_FAILED"
             )
             message = safe_errors.get(
                 code,
                 "Indexing could not complete; the previous generation remains available."
                 if indexing
+                else "The evaluation could not complete; no result was saved."
+                if evaluating
                 else "The review could not complete. No partial findings were retained.",
             )
             await asyncio.to_thread(
@@ -210,11 +248,16 @@ class ReviewWorker:
             )
         finally:
             self.current_job = None
+            self.current_kind = None
         return True
 
     async def cancel(self, identifier: str) -> dict:
         job = await asyncio.to_thread(self.store.cancel, identifier)
-        if self.current_job == identifier and job["status"] == "running":
+        if (
+            self.current_kind == "review"
+            and self.current_job == identifier
+            and job["status"] == "running"
+        ):
             self.cancel_flag.set()
         return job
 
