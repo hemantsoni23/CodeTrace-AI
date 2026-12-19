@@ -6,6 +6,7 @@ import { ProvenancePanel } from './ProvenancePanel';
 import { IndexPanel } from './IndexPanel';
 import { ReviewWorkspace } from './ReviewWorkspace';
 import { EvaluationWorkspace } from './EvaluationWorkspace';
+import { ThemeControl } from './ThemeControl';
 import { reviewIdFromHash } from './reviews';
 
 const defaultApi = new ApiClient();
@@ -48,9 +49,9 @@ export function App({ api = defaultApi }: { api?: ApiClient }) {
   return <>
     <a className="skip-link" href="#main">Skip to main content</a>
     <header className="topbar"><a className="brand" href="/" aria-label="CodeTrace home"><span className="brand-icon">ct</span>CodeTrace</a>
-      <span className="local-label">Local workspace</span><span className="topbar-note">Saved Python changes</span></header>
+      <span className="local-label">Local workspace</span><span className="topbar-note">Saved Python changes</span><ThemeControl /></header>
     {phase === 'ready' ? <Workspace api={api} onError={handleError} onSignOut={() => { setPhase('signedOut'); setMessage(''); }} /> :
-      <main id="main" className="welcome">
+      <main id="main" className="welcome" tabIndex={-1}>
         <p className="eyebrow">Your code. On your machine.</p><h1>Follow the change.</h1>
         <p className="intro">Inspect saved changes across your local repositories, with clear scopes and source evidence.</p>
         <section className="panel connection" aria-labelledby="connection-heading">
@@ -128,7 +129,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
     setRemoving(false);
   }
 
-  return <main id="main" className="app-layout">
+  return <main id="main" className="app-layout" tabIndex={-1}>
     <aside className="sidebar" aria-label="Repository navigation">
       <div className="section-heading"><h2>Repositories</h2><span className="badge">{total}</span></div>
       <button className="primary add-repository" onClick={() => setRegistering(true)} disabled={busy}>Register repository</button>
@@ -154,7 +155,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
       {error && <p className="notice error" role="alert">{error} <button disabled={busy} onClick={() => void perform(load)}>Retry</button></p>}
       {busy && <p role="status" className="operation-status">Updating repository workspace…</p>}
       {registering ? <Registration api={api} onError={onError} onCancel={() => setRegistering(false)} onRegistered={async repository => {
-        window.history.replaceState(null, '', window.location.pathname); setReviewId(null); setReviewDraft(null); setActive(repository); setRegistering(false); await perform(load);
+        window.history.replaceState(null, '', window.location.pathname); setReviewId(null); setReviewDraft(null); setActive(repository); setTab('changes'); setRegistering(false); await perform(load);
       }} /> : tab === 'evaluations' ? status?.capabilities.includes('evaluation_comparison') ? <EvaluationWorkspace api={api} onError={onError} /> : <p className="notice">Evaluation controls require backend 0.17.0 or later. Upgrade and restart the service.</p> : active ? <>
         <nav className="workspace-tabs" aria-label="Repository pages"><button aria-current={tab === 'changes' ? 'page' : undefined} onClick={() => setTab('changes')}>Changes</button>
           <button aria-current={tab === 'reviews' ? 'page' : undefined} onClick={() => setTab('reviews')}>Reviews</button>

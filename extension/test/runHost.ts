@@ -39,6 +39,7 @@ async function main(): Promise<void> {
       await assert.rejects(readdir(path.join(developmentPath, 'engine')), 'the package contains no Python engine');
     }
     await runTests({
+      version: '1.148.0',
       extensionDevelopmentPath: developmentPath,
       extensionTestsPath: path.resolve(__dirname, 'hostSuite.js'),
       vscodeExecutablePath: executable,

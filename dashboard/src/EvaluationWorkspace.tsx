@@ -23,6 +23,7 @@ export function EvaluationWorkspace({ api, onError }: { api: ApiClient; onError:
   const [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false), [confirmDelete, setConfirmDelete] = useState(false);
   const [comparisonRevision, setComparisonRevision] = useState(0);
   const [error, setError] = useState('');
+  const [failed, setFailed] = useState({ catalog: false, dataset: false, history: false, detail: false });
   const mutation = useRef<AbortController | null>(null), detailRead = useRef<AbortController | null>(null);
   const idempotency = useRef<{ identity: string; key: string } | null>(null);
   const fail = useCallback((failure: unknown) => { setError(errorText(failure)); onError(failure); }, [onError]);
@@ -31,30 +32,30 @@ export function EvaluationWorkspace({ api, onError }: { api: ApiClient; onError:
   useEffect(() => setCasePin(''), [selected]);
 
   useEffect(() => {
-    const controller = new AbortController(); setCatalog(null);
+    const controller = new AbortController(); setCatalog(null); setFailed(value => ({ ...value, catalog: false }));
     void api.evaluationDatasets(controller.signal).then(value => {
       if (!controller.signal.aborted) { setCatalog(value); setDatasetId(current => current || value.items[0]?.id || ''); }
-    }).catch(failure => { if (!controller.signal.aborted) fail(failure); });
+    }).catch(failure => { if (!controller.signal.aborted) { setFailed(value => ({ ...value, catalog: true })); fail(failure); } });
     return () => controller.abort();
   }, [api, fail, refresh]);
   useEffect(() => {
-    const controller = new AbortController(); setDataset(null);
+    const controller = new AbortController(); setDataset(null); setFailed(value => ({ ...value, dataset: false }));
     if (datasetId) void api.evaluationDataset(datasetId, controller.signal).then(value => {
       if (!controller.signal.aborted && value.id === datasetId) setDataset(value);
-    }).catch(failure => { if (!controller.signal.aborted) fail(failure); });
+    }).catch(failure => { if (!controller.signal.aborted) { setFailed(value => ({ ...value, dataset: true })); fail(failure); } });
     return () => controller.abort();
   }, [api, datasetId, fail, refresh]);
   useEffect(() => {
-    const controller = new AbortController(); setPage(null);
+    const controller = new AbortController(); setPage(null); setFailed(value => ({ ...value, history: false }));
     void api.evaluations(offset, statusFilter, splitFilter, controller.signal).then(value => {
       if (!controller.signal.aborted) setPage(value);
-    }).catch(failure => { if (!controller.signal.aborted) fail(failure); });
+    }).catch(failure => { if (!controller.signal.aborted) { setFailed(value => ({ ...value, history: true })); fail(failure); } });
     return () => controller.abort();
   }, [api, offset, statusFilter, splitFilter, refresh, fail]);
   useEffect(() => {
     const controller = new AbortController(); detailRead.current = controller;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    setJob(null); setConfirmDelete(false);
+    setJob(null); setConfirmDelete(false); setFailed(value => ({ ...value, detail: false }));
     async function load() {
       try {
         const value = await api.evaluation(selected, controller.signal);
@@ -62,7 +63,7 @@ export function EvaluationWorkspace({ api, onError }: { api: ApiClient; onError:
         if (value.id !== selected) throw new Error('The service returned another evaluation. Refresh before continuing.');
         setJob(value);
         if (pending(value)) timer = setTimeout(() => void load(), 700);
-      } catch (failure) { if (!controller.signal.aborted) fail(failure); }
+      } catch (failure) { if (!controller.signal.aborted) { setFailed(value => ({ ...value, detail: true })); fail(failure); } }
     }
     if (selected && !busy) void load();
     return () => { controller.abort(); clearTimeout(timer); };
@@ -99,9 +100,10 @@ export function EvaluationWorkspace({ api, onError }: { api: ApiClient; onError:
     <p>Bundled fixtures run in disposable repositories through the shared worker. No repository registration is required. Draft labels and the public held-out split are not an independent benchmark.</p>
     {error && <p role="alert" className="notice error">{error} <button disabled={busy} onClick={reload}>Reload evaluations</button></p>}
     <details open={formOpen} onToggle={event => setFormOpen(event.currentTarget.open)}><summary>Configure a new evaluation</summary>
-    <fieldset disabled={busy || !dataset} className="model-controls"><legend>New evaluation</legend>
+    <fieldset disabled={busy} className="model-controls"><legend>New evaluation</legend>
       <label>Evaluation dataset<select value={datasetId} onChange={event => setDatasetId(event.target.value)}>{catalog?.items.map(value => <option key={value.id} value={value.id}>{value.title} · v{value.version}</option>)}</select></label>
-      {!catalog && <p role="status">Loading bundled datasets…</p>}{catalog && !catalog.items.length && <p>No bundled datasets are installed.</p>}
+      {!catalog && (failed.catalog ? <p>Dataset catalog unavailable. Reload evaluations to try again.</p> : <p role="status">Loading bundled datasets…</p>)}{catalog && !catalog.items.length && <p>No bundled datasets are installed.</p>}
+      {failed.dataset && <p>Selected dataset unavailable. Choose another dataset or reload evaluations.</p>}
       {dataset && <><p>{dataset.case_count} cases · {dataset.known_issues} known issues · labels: {dataset.label_status} · independently reviewed: {String(dataset.independently_reviewed)}</p><p className="footnote">Pinned dataset SHA-256: {dataset.sha256}</p>
         <details><summary>Dataset protocol and limits</summary><p>Labelled by: {dataset.labelled_by}</p><ul>{dataset.limitations.map(value => <li key={value}>{value}</li>)}</ul><p>Splits: {JSON.stringify(dataset.splits)} · labels: {JSON.stringify(dataset.labels)}</p></details></>}
       <div className="history-filters"><label>Evaluation split<select value={split} onChange={event => setSplit(event.target.value as typeof split)}><option value="development">Development</option><option value="held_out">Public designated held-out</option><option value="all">All cases</option></select></label>
@@ -121,14 +123,14 @@ export function EvaluationWorkspace({ api, onError }: { api: ApiClient; onError:
     <section aria-label="Evaluation history"><div className="section-heading"><h2>Evaluation history</h2><button disabled={busy} onClick={reload}>Refresh evaluations</button></div>
       <div className="history-filters"><label>Evaluation status filter<select disabled={busy} value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setOffset(0); }}><option value="">All statuses</option>{['queued', 'running', 'completed', 'failed', 'cancelled', 'interrupted'].map(value => <option key={value}>{value}</option>)}</select></label>
         <label>Evaluation split filter<select disabled={busy} value={splitFilter} onChange={event => { setSplitFilter(event.target.value); setOffset(0); }}><option value="">All splits</option><option value="development">Development</option><option value="held_out">Held-out</option><option value="all">All</option></select></label></div>
-      {!page ? <p role="status">Loading evaluations…</p> : <><p>{page.total} evaluation(s) · showing {page.items.length ? offset + 1 : 0}–{offset + page.items.length}. Selection stays pinned across pages.</p>
+      {!page ? failed.history ? <p>Evaluation history unavailable. Reload evaluations to try again.</p> : <p role="status">Loading evaluations…</p> : <><p>{page.total} evaluation(s) · showing {page.items.length ? offset + 1 : 0}–{offset + page.items.length}. Selection stays pinned across pages.</p>
         {!page.total && <p>No evaluations match these filters.</p>}
         <ul className="evaluation-history">{page.items.map(value => <li key={value.id}><button disabled={busy} aria-current={value.id === selected ? 'true' : undefined} onClick={() => { setError(''); setSelected(value.id); setConfirmDelete(false); }}><strong>{value.dataset.id} · {value.options.provider} · {value.options.split}</strong><span>{value.status} · {value.processed_cases}/{value.total_cases} · {value.created_at}</span><small>{value.id}</small></button></li>)}</ul>
         <div className="actions"><button disabled={busy || offset === 0} onClick={() => setOffset(Math.max(0, offset - 20))}>Previous evaluations</button><button disabled={busy || offset + page.items.length >= page.total} onClick={() => setOffset(offset + 20)}>Next evaluations</button></div></>}
     </section>
     <EvaluationComparisonPanel api={api} selected={job} revision={comparisonRevision} disabled={busy} onOpen={setSelected} onError={onError} />
-    {selected && <section aria-label="Evaluation detail" aria-busy={!job || busy}><h2>Evaluation detail</h2><p className="footnote">Evaluation ID: {selected}</p>
-      {!job ? <p role="status">Loading selected evaluation…</p> : <><p role="status">{job.status} · {job.processed_cases}/{job.total_cases} cases attempted{job.cancel_requested ? ' · cancellation requested' : ''}</p>
+    {selected && <section aria-label="Evaluation detail" aria-busy={(!job && !failed.detail) || busy}><h2>Evaluation detail</h2><p className="footnote">Evaluation ID: {selected}</p>
+      {!job ? failed.detail ? <p>Selected evaluation unavailable. Reload evaluations to try again.</p> : <p role="status">Loading selected evaluation…</p> : <><p role="status">{job.status} · {job.processed_cases}/{job.total_cases} cases attempted{job.cancel_requested ? ' · cancellation requested' : ''}</p>
         <p>Dataset {job.dataset.id} v{job.dataset.version} · {job.options.split} · backend {job.backend_version}</p><p className="footnote">Original dataset SHA-256: {job.dataset_sha256}</p>
         {job.retry_of && <p>Retry of {job.retry_of}</p>}{job.error_code && <p className="notice error">{job.error_code}: {job.error_message}</p>}
         <div className="actions">{pending(job) ? <button disabled={busy || job.cancel_requested} onClick={() => void act(signal => api.cancelEvaluation(job.id, signal))}>Cancel evaluation</button> : <>
