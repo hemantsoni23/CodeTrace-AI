@@ -222,4 +222,17 @@ export async function run(): Promise<void> {
   await writeFile(path.join(root, 'sample.py'), 'value = 2\n');
   const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   assert.equal(execFileSync('git', ['show', ':sample.py'], { cwd: root, encoding: 'utf8', env: gitEnv }), 'value = 1\n');
+  const workbench = vscode.workspace.getConfiguration('workbench');
+  const originalTheme = workbench.get<string>('colorTheme');
+  try {
+    for (const [name, kind] of [['Default Light Modern', vscode.ColorThemeKind.Light], ['Default Dark Modern', vscode.ColorThemeKind.Dark]] as const) {
+      await workbench.update('colorTheme', name, vscode.ConfigurationTarget.Global);
+      const deadline = Date.now() + 10_000;
+      while (vscode.window.activeColorTheme.kind !== kind && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 50));
+      assert.equal(vscode.window.activeColorTheme.kind, kind);
+      await vscode.commands.executeCommand('codetrace.adapterStatus');
+      assert.equal(vscode.window.activeTextEditor?.document.uri.scheme, 'codetrace');
+      assert.ok(vscode.window.activeTextEditor?.document.getText().includes('not validated or enabled'));
+    }
+  } finally { await workbench.update('colorTheme', originalTheme, vscode.ConfigurationTarget.Global); }
 }

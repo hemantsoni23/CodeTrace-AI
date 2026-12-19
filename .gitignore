@@ -254,3 +254,4 @@ __marimo__/
 
 # Optional project-local runtime, downloaded models, and local inference logs
 .local-runtime/
+artifacts/

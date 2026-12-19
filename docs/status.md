@@ -1,6 +1,14 @@
 # Current status
 
-**Stages 1–6 and checkpoints 7A, 7B.1 and 7C.1–7C.2 are implemented locally.** Saved-run comparison and finding filters are available in both clients as well as the API/CLI. **8A.1–8B evaluation foundations, persistent jobs, dashboard/model controls, human judgments and same-case evaluation comparisons/focused hardening are implemented locally.** 7B.2's isolated lab is prepared, while live validation remains pending explicit configuration approval; it is independent of comparison work. No active hook or real agent/model session was run for this checkpoint.
+**The 1.0.0 local MVP is complete through Stage 9A–9B.** Backend/dashboard/extension 1.0.0 share API 1/schema 9; engine remains 0.1.0. Reviews, optional local-model controls, metadata/search/context, self-report labels, history/comparisons, persistent evaluations and human judgments are implemented. Automatic live agent capture remains unsupported; optional 7B.2 live validation is separately pending explicit configuration authorization.
+
+## Checkpoint 9 — local release readiness
+
+Verified locally on **19 December 2026**: **281 backend, 22 engine, 65 dashboard unit, 35 extension unit, one actual SDK integration and 15 Chromium workflows passed**. Production build/contract and lint/format checks passed. Added system/light/dark themes, skip-link/main focus, keyboard comparison tables, responsive/accessibility checks, and ended failed evaluation loading states. The selected automated WCAG rules reported zero violations; no comprehensive accessibility certification is claimed.
+
+Packaged native VSIX light/dark/shared-client checks passed in an isolated editor. Fresh wheel installation outside the checkout and committed 0.17.0-to-installed-1.0.0/schema-9 upgrade passed with preserved original rows/token, replay/comparison/export/restart/deletion/backup. Both Python wheel/sdist MIT copies, bundled browser notices, client-only VSIX and manifest checksums were checked. Two added committed-history tests import existing history into disposable clones without new commits. A release build/verifier, installation/removal notes, concise README/Mermaid diagrams, synthetic screenshots/demo, onboarding and honest portfolio guidance complete the handoff.
+
+See the [release record](release.md) for actual scope/platform/check details and the [demo](demo.md) for owner testing. No global runtime/model/agent/hook change, real-model benchmark, hosted CI result, staging, commit, tag, push or publication is claimed. The draft-labelled corpus/hash and deterministic outcomes remain unchanged. Final release build/verification, packaged native host and offline fresh/upgrade checks also passed after the final package/documentation updates. Documentation checks covered 61 Markdown files, 42 JSON examples, all 58 operations and 28 parsed Mermaid diagrams. Runtime npm advisory checks reported zero advisories. The records below are historical checkpoints, not current version instructions.
 
 ## Checkpoint 8B
 

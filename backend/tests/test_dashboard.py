@@ -18,6 +18,7 @@ class DashboardTests(unittest.TestCase):
             '<html><script src="/assets/app.js"></script></html>'
         )
         (self.build / "assets" / "app.js").write_text('console.log("local");')
+        (self.build / "assets" / "third-party-licenses.txt").write_text("React MIT fixture")
         settings = Settings(self.root / "state")
         self.origin = settings.origin
         app = create_app(settings, "a" * 43, dashboard_directory=self.build)
@@ -33,6 +34,10 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(asset.status_code, 200)
         self.assertEqual(asset.headers["cache-control"], "no-store")
         self.assertEqual(asset.headers["cross-origin-resource-policy"], "same-origin")
+        notice = self.client.get("/assets/third-party-licenses.txt")
+        self.assertEqual(notice.status_code, 200)
+        self.assertIn("text/plain", notice.headers["content-type"])
+        self.assertEqual(notice.text, "React MIT fixture")
         api = self.client.get("/api/v1/health")
         self.assertEqual(
             api.headers["content-security-policy"], "default-src 'none'; frame-ancestors 'none'"

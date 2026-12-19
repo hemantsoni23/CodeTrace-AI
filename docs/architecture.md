@@ -431,3 +431,23 @@ flowchart LR
 The service rejects mismatched dataset manifests/selections/available snapshots/reader limits, invalid exact-score cardinalities/anchors and inconsistent finding identities. It projects compact metadata rather than returning duplicated findings/prompts/source. Structural metrics retain all selected cases, including failed/not-run outcomes. Completed deterministic proxies can compare to the same proxy; fully judged model runs compare under their human-assignment method. Mixed methods or pending/uncertain decisions produce no quality deltas. Single-run timing and environment differences remain observational.
 
 The dashboard keeps baseline/candidate pins in memory across history browsing and view filters. Explicit refresh and local mutations invalidate the report; reads are abortable and late responses ignored. Opening a side loads its original evaluation, whose source inspection still verifies the pinned installed bundle. Export records the current comparison/revisions independently of later deletion. Backend 0.17.0 retains API 1/schema 9; the new dashboard requires evaluation_comparison capability. See [decision 0018](decisions/0018-evaluation-comparisons.md) and the [8B guide](stage-8b.md).
+
+## 1.0.0 release assembly
+
+One foreground backend still owns lifecycle and serves the production dashboard. No launcher daemon, container, remote queue or model installer is added. Dashboard theme is page-local state; native editor colors follow VS Code. Vite emits installed React/React DOM/scheduler licenses with the static assets. The release builder checks aligned application versions and generates checksummed local artifacts; source reproducibility is distinct from byte-for-byte reproducible archives.
+
+```mermaid
+flowchart LR
+    Source["Locked source and dependencies"] --> Checks["Unit / integration / browser / native checks"]
+    Checks --> Dashboard["Vite assets and dependency licenses"]
+    Dashboard --> Wheel["Backend wheel and sdist"]
+    Source --> Engine["Git-reader wheel and sdist"]
+    Source --> VSIX["Client-only VSIX"]
+    Wheel --> Bundle["Private local release directory"]
+    Engine --> Bundle
+    VSIX --> Bundle
+    Bundle --> Manifest["Constraints, notices, install guide, SHA-256"]
+    Manifest --> Owner["Owner reviews and chooses publication"]
+```
+
+Fresh installs use both project wheels with locked third-party constraints. Upgrade tests use committed old code and a separate new environment against disposable state; no project commit is created. The [release record](release.md) distinguishes local evidence from hosted/platform coverage.

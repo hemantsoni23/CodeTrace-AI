@@ -196,7 +196,7 @@ fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
 .repository-button { display: flex; gap: .75rem; align-items: center; width: 100%; text-align: left; border: 1px solid transparent; background: transparent; padding: .75rem .5rem; margin-bottom: .3rem; min-width: 0; }
 .repository-button > span:last-child { min-width: 0; }
 .repository-button strong { font-weight: 600; display: block; overflow-wrap: anywhere; }
-.repository-button small { display: block; font-size: .75rem; color: var(--muted); overflow: hidden; var(--surface)-space: nowrap; text-overflow: ellipsis; }
+.repository-button small { display: block; font-size: .75rem; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .repo-avatar { width: 31px; height: 31px; flex-shrink: 0; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 7px; color: var(--secondary-text); }
 .repository-button.selected, .file-list button.selected { background: var(--selection); border-color: var(--selection-border); color: var(--selection-text); }
 .sync { margin-top: 1rem; text-align: left; }
@@ -219,7 +219,7 @@ fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
 .file-list { border-right: 1px solid var(--border); padding: .6rem; }
 .file-list button { display: block; text-align: left; width: 100%; border-color: transparent; border-radius: 5px; padding: .75rem; margin-bottom: .3rem; font-weight: 400; }
 .file-name { display: block; overflow-wrap: anywhere; font: 500 .8125rem/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace; }
-.counts { font: 500 .75rem/1.6 ui-monospace, monospace; color: var(--secondary-text); var(--surface)-space: nowrap; }
+.counts { font: 500 .75rem/1.6 ui-monospace, monospace; color: var(--secondary-text); white-space: nowrap; }
 .counts span:first-child { color: var(--added-text); }
 .counts span:last-child { color: var(--removed-text); }
 .skip { font-size: .75rem; color: var(--warning-text); display: block; margin-top: .4rem; }
@@ -358,10 +358,10 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .search-hits li { margin: 1rem 0; }
 .search-hits p { margin: .4rem 0; }
 .source-excerpt { max-height: 440px; max-width: 100%; overflow: auto; background: var(--source); padding: 1rem; border-radius: 6px; font-size: .8rem; }
-.source-excerpt code { var(--surface)-space: pre; }
+.source-excerpt code { white-space: pre; }
 .context-summary { margin: 1rem 0; overflow-wrap: anywhere; min-width: 0; }
 .context-summary li { margin: .75rem 0; }
-.context-summary button { max-width: 100%; var(--surface)-space: normal; overflow-wrap: anywhere; }
+.context-summary button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 
 .source-label-evidence { overflow-wrap: anywhere; margin-block: 1rem; }
 .repository-page > .panel { margin-block: 1.5rem; padding: clamp(1rem, 3vw, 1.75rem); }
@@ -384,7 +384,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .comparison-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .comparison-inputs > * { min-width: 0; }
 .comparison-inputs input { width: 100%; }
-.comparison-panel pre { max-height: 24rem; overflow: auto; var(--surface)-space: pre-wrap; font-size: .8125rem; }
+.comparison-panel pre { max-height: 24rem; overflow: auto; white-space: pre-wrap; font-size: .8125rem; }
 .comparison-panel details { margin-block: 1rem; }
 .comparison-group { border: 1px solid var(--border); border-radius: 8px; padding: 1rem; margin-block: 1rem; }
 .comparison-finding { border-top: 1px solid var(--border); margin-top: .75rem; }
@@ -405,7 +405,7 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .comparison-table-scroll { overflow-x: auto; max-width: 100%; margin-bottom: 1rem; }
 .comparison-table-scroll table { width: 100%; border-collapse: collapse; }
 .comparison-table-scroll th, .comparison-table-scroll td { padding: .6rem; border-bottom: 1px solid var(--border); text-align: left; }
-.comparison-table-scroll td { var(--surface)-space: nowrap; }
+.comparison-table-scroll td { white-space: nowrap; }
 
 .theme-control { display: flex; align-items: center; gap: .5rem; margin: 0 0 0 auto; font-size: .8125rem; }
 .theme-control select { padding: .35rem .5rem; border: 1px solid var(--control-border); border-radius: 6px; background: var(--surface); color: inherit; }
@@ -422,3 +422,4 @@ dialog { background: var(--surface); }
   .table-hint { display: block; }
 }
 @media (forced-colors: active) { :focus-visible { outline-color: Highlight; } }
+.app-footer { padding: 1rem 1.5rem; text-align: right; color: var(--muted); font-size: .85rem; }

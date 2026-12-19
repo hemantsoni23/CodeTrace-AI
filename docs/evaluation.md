@@ -114,3 +114,7 @@ Structural candidate-minus-baseline differences cover completion/failure/cancell
 Quality deltas require complete results and one scoring method on both sides. Deterministic proxy/exact_rule_anchor_v1 compares to the same proxy; fully judged models compare with human_judgment/human_issue_assignment_v1. A mixed proxy/human comparison displays each side's available metrics but withholds deltas. Pending/uncertain/cleared human decisions and partial evaluations remain ineligible. Exact-rule assignment cardinalities/anchors and finding/snapshot identities are validated before comparison.
 
 Read computed_at and the per-case judgment revisions as an observation snapshot, not a permanent judgment history. Refresh after local or other-client mutations; independent exports keep the old observation. No automatic model ranking, causal context benefit, production accuracy, provenance score or statistical significance is inferred. The [8B guide](stage-8b.md) includes the runnable workflow, bounded scale-check methodology and remaining release checks.
+
+## 1.0.0 release scope
+
+The release retains the same 24-case corpus, draft labels, manifest hash and scoring methods. Theme, packaging and usability changes do not establish new model quality. Release model tests use synthetic loopback fixtures; no fresh real-model benchmark, independently reviewed labels, provenance accuracy or statistical significance is claimed. Use the [demo](demo.md) for repeatable deterministic results and [release record](release.md) for actual validation.

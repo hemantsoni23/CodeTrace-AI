@@ -66,6 +66,7 @@ export function App({ api = defaultApi }: { api?: ApiClient }) {
         </section>
         <div className="welcome-notes"><span>Loopback service</span><span>No model required</span><span>Explicit repository access</span></div>
       </main>}
+    <footer className="app-footer"><a href="/assets/third-party-licenses.txt">Third-party licenses</a></footer>
   </>;
 }
 
@@ -148,7 +149,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
       <button aria-current={tab === 'evaluations' ? 'page' : undefined} disabled={busy} onClick={() => { setTab('evaluations'); setRegistering(false); }}>Evaluations</button>
       <div className="service-summary"><p className="eyebrow">Local service</p><p>{status ? `API ${status.api_version} · v${status.service_version}` : 'Checking…'}</p>
         <p className="muted">{status ? `Database ready · schema ${status.schema_version}` : 'Status unavailable'}</p>
-        <p className="muted">Model selected per review</p>
+        <p className="muted">Model selected per run</p>
         <button className="quiet" disabled={busy} onClick={() => void perform(async () => { await api.signOut(); onSignOut(); })}>Sign out</button></div>
     </aside>
     <div className="main-content">

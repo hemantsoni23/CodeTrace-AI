@@ -326,5 +326,13 @@
         }
       }
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hemantsoni23/CodeTrace-AI.git"
+  },
+  "homepage": "https://github.com/hemantsoni23/CodeTrace-AI#readme",
+  "bugs": {
+    "url": "https://github.com/hemantsoni23/CodeTrace-AI/issues"
   }
 }

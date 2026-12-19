@@ -17,6 +17,29 @@ function setup(selected = job) {
 async function open() { fireEvent.click(await screen.findByRole('button', { name: /python-review-v1 · local_model/ })); await screen.findByLabelText('Evaluation case detail'); }
 
 describe('evaluation workspace', () => {
+  it('ends loading after a failed catalog/history read and allows an explicit reload', async () => {
+    const props = setup();
+    vi.mocked(props.api.evaluationDatasets).mockRejectedValueOnce(new ApiError('SERVICE_UNAVAILABLE', 'Catalog failed'));
+    vi.mocked(props.api.evaluations).mockRejectedValueOnce(new ApiError('SERVICE_UNAVAILABLE', 'History failed'));
+    render(<EvaluationWorkspace {...props} />);
+    await screen.findByText('Dataset catalog unavailable. Reload evaluations to try again.');
+    await screen.findByText('Evaluation history unavailable. Reload evaluations to try again.');
+    expect(screen.queryByText('Loading bundled datasets…')).toBeNull();
+    expect(screen.queryByText('Loading evaluations…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload evaluations' }));
+    await screen.findByText(/Pinned dataset SHA-256/);
+    await screen.findByRole('button', { name: /python-review-v1 · local_model/ });
+  });
+
+  it('marks a missing selected evaluation unavailable and clears its busy state', async () => {
+    const props = setup(); vi.mocked(props.api.evaluation).mockRejectedValue(new ApiError('EVALUATION_NOT_FOUND', 'Evaluation job not found.', 404));
+    render(<EvaluationWorkspace {...props} />);
+    fireEvent.click(await screen.findByRole('button', { name: /python-review-v1 · local_model/ }));
+    await screen.findByText('Selected evaluation unavailable. Reload evaluations to try again.');
+    expect(screen.getByLabelText('Evaluation detail').getAttribute('aria-busy')).toBe('false');
+    expect(screen.queryByText('Loading selected evaluation…')).toBeNull();
+  });
+
   it('keeps model quality unscored and escapes findings and explicitly loaded source', async () => {
     const props = setup(); const { container } = render(<EvaluationWorkspace {...props} />); await open();
     expect(screen.getAllByText('Not scored').length).toBeGreaterThan(1);

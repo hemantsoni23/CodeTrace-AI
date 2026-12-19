@@ -9,6 +9,7 @@ from pathlib import Path
 
 import uvicorn
 
+from . import API_VERSION, __version__
 from .app import create_app
 from .client import LocalClient
 from .config import Settings, default_data_dir
@@ -126,6 +127,9 @@ def stop(client: LocalClient, instance_id: str | None) -> dict:
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description="Start and inspect the local CodeTrace backend")
+    result.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__} (API {API_VERSION})"
+    )
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--data-dir", type=Path, default=default_data_dir())
     common.add_argument("--port", type=int, default=os.environ.get("CODETRACE_PORT"))

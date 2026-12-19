@@ -1,5 +1,7 @@
 # Setup
 
+Current release: **backend/dashboard/extension 1.0.0, API 1, schema 9**, engine library 0.1.0. Use the [short demo](demo.md) or [prebuilt bundle instructions](install-bundle.md). Historical feature sections below record when capabilities were introduced.
+
 Development requires Python 3.11+, Git, Node.js 22.12+ (22 LTS recommended), and VS Code 1.95+ for the extension. Initial verification targets macOS. Remote and virtual workspaces are unsupported.
 
 The backend serves the built dashboard and HTTP API. The VS Code extension and CLI connect to this same explicitly started service. The editor does not own its lifecycle.
@@ -18,7 +20,7 @@ The [2A walkthrough](stage-2a.md) covers lifecycle/authentication; the [2B walkt
 
 The backend depends on the existing `engine/` package through a locked editable path dependency. Keep both directories in their repository layout and use the documented uv setup; installing only `backend/` with a generic package installer will not resolve that local source automatically. The extension packages no Python code; only the backend imports this Git/snapshot library. The former stdio launcher and CLI have been removed.
 
-For an existing data directory, stop the previous process before upgrading, rerun setup, and restart. Backend 0.15.0 uses schema 8; upgrading from 0.14.0 adds evaluation tables. An existing schema-1–7 database gets a private pre-migration backup before pending additive migrations run; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
+For an existing data directory, stop the previous process before upgrading, make an offline backup, rerun setup, and restart. Backend 1.0.0 uses schema 9; an existing 0.17.0/schema-9 database needs no migration. Supported schema-1–8 databases receive a private pre-migration backup before pending additive migrations; the access token is preserved. An unrecognised/corrupt/newer database fails startup visibly. Use the offline `backup` command and documented [database recovery](database.md), not manual state deletion as an upgrade strategy.
 
 ## Dashboard
 
@@ -77,7 +79,7 @@ Use **CodeTrace: Reconnect to Backend** after a service restart or settings chan
 
 The editor follows its selected workspace's repository ID and does not modify the dashboard's shared active selection. Both clients see the same fingerprint for unchanged scope inputs. Stale diffs require refresh; failures show actionable connection/permission/version/registration guidance in the view and CodeTrace output channel. The client has a 30-second request deadline and a 4 MiB response limit; redirects and environment proxy handling are not used.
 
-Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-0.9.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
+Package with `npm --prefix extension run package`, then use **Install from VSIX** with `extension/codetrace-local-review-1.0.0.vsix`. The package contains only the client/license/assets, and no Python engine or credential. Closing/reconnecting the editor never stops the backend. Follow the [3B walkthrough](stage-3b.md) for manual and automated checks.
 
 ## Deterministic review CLI
 
@@ -171,3 +173,11 @@ The [8A.3 walkthrough](stage-8a-3.md) includes a model-free test, model CLI exam
 Run the usual backend/dashboard setup scripts, stop the old service, and restart with the same data directory. Backend 0.17.0 retains API 1/schema 9; an existing schema-9 database needs no new migration/backup. Dashboard 0.11.0 uses the evaluation_comparison capability; the extension remains 0.9.0 and existing inspection/review workflows continue to use the shared API. Completed historical reports are preserved. Old queued evaluator jobs still require explicit retry after an evaluator-version change.
 
 Open Evaluations and pin distinct baseline/candidate runs, or use `evaluations compare BASELINE_UUID CANDIDATE_UUID`. Same dataset/labels and selected cases are required; quality deltas additionally require complete results and the same scoring method. The [8B walkthrough](stage-8b.md) includes model-free submissions/waits/comparison/export, model-context judgments, refresh/deletion behavior and measured bounds. No new dependency, installed model, registration or active hook is required. Stage 9 covers final release-readiness checks.
+
+## Release build and removal
+
+`sh scripts/check-project.sh --browser` runs the common local checks; `npm --prefix extension run test:vertical` adds the isolated native editor. `sh scripts/build-release.sh NEW_DIRECTORY` creates a local wheel/sdist/VSIX bundle, locked third-party constraints, installation notes and checksums. Existing destinations are refused. It does not publish. See the [release record](release.md).
+
+The dashboard theme follows the system by default; the header can select Light or Dark. The choice lives only in mounted page memory. **Skip to main content**, visible focus and focusable comparison-table regions support keyboard use. Bundled React notices are served by the **Third-party licenses** link.
+
+For uninstall, stop the service first, uninstall the VSIX, and remove its dedicated Python environment. State is separate: deliberately remove only the chosen CodeTrace data directory and any independent exports/backups you intend to erase. Source repositories, Git state and separately installed runtimes/models are unaffected. See [privacy](privacy.md) and the [bundle removal guide](install-bundle.md).

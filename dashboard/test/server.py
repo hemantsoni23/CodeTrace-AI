@@ -51,7 +51,9 @@ def main() -> None:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend/tests"))
         from model_fixtures import OUTPUT, ModelServer
 
-        with tempfile.TemporaryDirectory(prefix="codetrace-dashboard-") as temporary:
+        with tempfile.TemporaryDirectory(
+            prefix="codetrace-dashboard-", dir=os.environ.get("CODETRACE_E2E_TMPDIR")
+        ) as temporary:
             root = Path(temporary)
             first, second = root / "first repo", root / "second repo"
             progress("Preparing first Git repository")

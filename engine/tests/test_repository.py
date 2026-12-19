@@ -5,10 +5,11 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
+from support import SyntheticRepository
+
 from codetrace.errors import ReviewError
 from codetrace.models import MAX_CONTEXT_BYTES, MAX_FILE_BYTES
 from codetrace.repository import Repository
-from support import SyntheticRepository
 
 
 class RepositoryTests(unittest.TestCase):

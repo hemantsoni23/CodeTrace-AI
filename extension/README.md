@@ -1,51 +1,38 @@
-# CodeTrace
+# CodeTrace for VS Code
 
-Inspect registered Python repositories through your local CodeTrace backend.
+A native client for the CodeTrace **1.0.0 local MVP**. Inspect saved Python changes, open shared review findings and fingerprint-checked evidence, compare retained reviews, search indexed code and manage explicit source labels. The backend/dashboard are installed separately.
 
-CodeTrace provides a native change tree, separate staged/index and unstaged/saved scopes, snapshot diffs, and old/new changed-line navigation. Untracked source is inspected only when selected. The native Reviews tree supports deterministic PY001 reviews, progress/cancel/retry, filtered/paginated persisted history and open-by-ID. A read-only review document shows finding IDs, counts, skips, limitations, and unknown source attribution. History controls include explicit finding feedback, confirmed deletion and global opt-in retention. Optional local-model reviews and indexed code search are available.
+## Connect
 
-Start the CodeTrace backend explicitly and register your trusted repository root through its dashboard or CLI. Open that exact root in a trusted local VS Code workspace. This client supports local macOS/POSIX initially; remote and virtual workspaces are unsupported.
+1. Start the CodeTrace backend and explicitly register the trusted workspace's canonical Git root in the dashboard or CLI.
+2. Install this VSIX in VS Code 1.95+ and open that root in a trusted local workspace.
+3. Configure **CodeTrace: Service URL** (default `http://127.0.0.1:8765`) and **CodeTrace: Token File** (absolute private `access.token` path printed by the service). Empty Token File uses the standard CodeTrace state directory.
+4. Run **CodeTrace: Open Local Review**. Use **Reconnect to Backend** after a restart/settings change.
 
-In User Settings, configure **CodeTrace: Service URL** (default `http://127.0.0.1:8765`) and **CodeTrace: Token File** (absolute `access.token` path printed by the backend). Empty Token File uses the standard CodeTrace data directory. The token file must be a user-owned private regular file in a private directory; its value never belongs in settings, logs, or URLs.
+The token belongs only in its private file, never settings, logs or URLs. Remote and virtual workspaces are unsupported. Each client shares backend repository/job/finding IDs; the editor follows its selected workspace without changing the dashboard's active selection. Closing the editor leaves the service running.
 
-Run **CodeTrace: Open Local Review** or **Refresh Changes**. Select a file for its read-only snapshot diff, or expand it for changed ranges. Unsaved buffers are excluded. Stale snapshots require refresh. Use **Reconnect to Backend** after a service restart/settings change and **Open Dashboard** to manage registrations.
+## Main commands
 
-Both clients share backend repository IDs, collection settings, and snapshot fingerprints. The editor follows its workspace rather than silently switching the dashboard's active selection. Exclusions and limits are registration settings. Defaults: 20 Python files, 512 KiB per file, and 200 KiB of combined old/new context per scope. Unsupported, excluded, conflicted, binary, symlink, and oversized content is skipped visibly.
+| Task | Commands |
+| --- | --- |
+| Changes | Refresh Changes; inspect staged/unstaged or explicitly selected untracked files. |
+| Review | Start Deterministic Review; Start Local Model Review; Open Review by ID; Open Finding Evidence. |
+| History | Filter Review History; Next/Previous Review History Page; Rate Finding; Cancel Review; Retry Review with Current Saved Inputs. |
+| Comparison | Compare Saved Reviews; Filter Findings; Open Comparison Finding Evidence; Refresh/Clear Review Comparison. |
+| Index | Search Indexed Code after an explicit dashboard/CLI index build. |
+| Source labels | Show Source Labels; Label Saved Change; Remove Source Label; Inspect Provenance Adapter Support. |
+| Data | Delete Selected Review; Clear Finished Review History; Configure Global Review Retention. |
 
-The extension makes authenticated loopback HTTP requests, validates navigation paths locally, and does not execute repository code, modify Git state, or persist source. It packages no Python engine, model, token, or runtime dependency installer. Reconnecting or closing the editor never shuts down the backend. VS Code may retain already opened document contents independently.
+Use the dashboard/CLI for evaluation controls and index management. Trees, Quick Picks and read-only documents follow editor themes and keyboard conventions. Multi-root windows ask which registered root to inspect.
 
-The former Python Path/exclusion settings and Restart Engine command are retired. Diagnostics appear in the CodeTrace output channel.
+## Evidence and limits
 
-Licensed under MIT; see the included LICENSE.
+PY001 is one narrow deterministic rule. Optional model review requires an explicitly selected separately installed local model/runtime and supports diff, AST or related-code context. No model is downloaded and suggestions can be wrong.
 
-Run **CodeTrace: Start Deterministic Review**, choose staged/unstaged or 1–20 explicit untracked files, then inspect the Reviews tree. **Open Review by ID** opens the same run created in the dashboard. Select a finding or use **Open Finding Evidence** for checked after-side source navigation. **Cancel Review** is cooperative; **Retry Review with Current Saved Inputs** creates a linked new job for failed/cancelled/interrupted work. **Open Review in Dashboard** opens a credential-free job link.
+Source access verifies the original scope fingerprint and selected paths; changed inputs are refused. Unsaved buffers are excluded. Historical findings and already opened documents are independent of current source and deletion. View filters preserve full comparison totals; added/resolved groups are candidates, not verified fixes. Feedback is not evaluation ground truth.
 
-Evidence requests use the stored scope fingerprint and every selected untracked path. Changed inputs require a new review; historical findings remain available, but source/diff is not stored for reconstruction. Already opened source views remain immutable historical documents. Selected pending runs poll once per second; disconnect/workspace changes stop polling without cancelling the backend job. After an ambiguous submission failure, refresh recent reviews before submitting again. History/feedback controls require backend 0.6.0/API 1 with history/feedback/retention capabilities.
+Human/AI labels are snapshot-bound self-reports. Missing or contradictory evidence stays unknown. Agent/model identity is not inferred, and automatic agent capture is unsupported pending separate validation.
 
-Use **Filter Review History**, **Next Review History Page**, and **Previous Review History Page** for older runs. The selected run stays pinned outside the current page/filter. **Rate Finding** stores Useful / Not useful / Unresolved independently of original results; refresh/open synchronises ratings changed elsewhere. Feedback is not evaluation ground truth.
+The extension packages no Python engine, model, token or installer. Backend metadata/findings persist privately; raw source/diffs/prompts do not, although model finding text can quote source. Deletion/retention does not erase independent backups or open editor documents.
 
-**Delete Selected Review** and **Clear Finished Review History** show a modal scope confirmation. Queued/running jobs are protected; cancel and wait before individual deletion. Findings, ratings and submission keys cascade; retry children lose the deleted parent link. Registrations/source/Git files remain; backups/open documents are independent. **Configure Global Review Retention** enables age/count deletion across all repositories at startup and about every minute between jobs. Blank limits disable pruning; upgrade defaults are disabled. No full source/diff/prompt is stored in history.
-
-Backend 0.7.0+ supports optional local-model review. Run **CodeTrace: Start Local Model Review**, enter the exact loopback runtime origin, confirm trusted local-only configuration, explicitly choose an installed GGUF tag, then choose context mode and saved scope. Readiness is checked before submission; defaults are a 90-second total deadline and 8,192-byte shared model-input budget. Context modes are Diff only, Diff + AST, and Related code; diff-only remains the default. Empty/unavailable models fail transparently; no runtime/model is downloaded or provider substituted. The deterministic command remains available without a model.
-
-Open model runs by ID or through Reviews to inspect provider/model/runtime/context/attempt/token metadata and validated LLM001 evidence. Model suggestions can be wrong and can quote source in retained finding text. No model/runtime is bundled or installed. See the project’s `docs/stage-5b.md` walkthrough and `docs/model-verification.md` initial sample; the M4/24 GB sample found a false positive and misleading categories.
-
-
-Version 0.6.0 adds **CodeTrace: Search Indexed Code** with backend 0.9.0/API 1 search/context capabilities. First refresh the Python index in the dashboard or CLI. Search the first 20 ranked filename, definition and identifier matches; opening a hit checks its generation and current saved-content hash, then shows a bounded numbered excerpt in a read-only document. Changed source requires an index refresh. Search metadata is historical; lexical matches have no exact line anchors. Closing the editor leaves index/history state in the backend.
-
-Local-model context choices share the existing byte budget. Diff + AST adds enclosing definitions/imports from the selected snapshot without requiring an index. Related code also considers a few currently tracked, hash-checked saved files; missing/stale candidates fall back visibly. It never automatically includes untracked related files. Results disclose requested/effective modes, selection reasons, hashes, omissions and a separate related-source completion check. Related excerpts cannot become finding locations. The dashboard/CLI offer a model-free context preview; the extension shows persisted context metadata. No raw context/source/prompt is stored with jobs, although model finding text may quote source. See `docs/stage-6b.md` in the project for a testing walkthrough.
-
-
-Version 0.7.0 adds source labels with backend 0.10.0/API 1/schema 7. **CodeTrace: Show Source Labels** selects current staged/unstaged/explicit untracked input or a selected review's pinned snapshot, then opens read-only metadata with label IDs, hashes, ranges, timestamps and matching limits. Stale pinned snapshots require another review/check. **Label Saved Change** records a human/AI self-report for a file's changed after-side lines or a supported range; cancelling any picker stops submission. **Remove Source Label** pages historical labels and requires confirmation before deleting one. Labels survive independently of review retention/index clearing; removing a registration cascades them. Backups/open documents may retain old metadata.
-
-Missing/partial/contradictory evidence stays unknown; human/AI labels are user reports, not verified authorship. Original findings remain unchanged, and reviewing model identity never identifies the source agent/model. The event contract is fixture-tested only: no real adapter, hook, Git notes or transcript scanning is enabled, and no authorship percentage is computed. See the project’s `docs/stage-7a.md` walkthrough.
-
-
-Version 0.8.0 adds **CodeTrace: Inspect Provenance Adapter Support** with backend 0.11.0/API 1. It opens the dated Codex assessment in a read-only native document, including reviewed schema version, tool-path limitations and unsupported/disabled capture state. The backend does not detect or launch your installed agent. Dashboard/CLI hook-example inspection is metadata-only and creates no provenance. Actual pre/post capture remains a later explicitly approved checkpoint; no hook/configuration is installed. See `docs/stage-7b-1.md` and `docs/codex-capability-investigation.md` in the project.
-
-
-Version 0.9.0 adds **CodeTrace: Compare Saved Reviews** with backend 0.13.0/API 1/comparison capability. Enter two distinct completed UUIDs from the workspace's registration. The read-only native report includes original scopes/hashes/configuration/coverage, complete counts, candidate groups and exact matching limits. IDs remain pinned while browsing/filtering history. **Refresh Review Comparison** rereads those IDs; **Clear Review Comparison** clears pins/report without changing jobs. The comparison progress notification is cancellable.
-
-**Filter Findings** selects severity, category, rule and literal case-insensitive path text for the Reviews tree/document and comparison; when a comparison is open it also offers group status. **Clear Finding Filters** restores all findings/groups. A matching member keeps the whole comparison group, with complete totals shown separately. These are view filters, not new reviews or persisted settings. Added/resolved/persisting describe candidates, not verified bugs/fixes, measured quality or authorship.
-
-**Open Comparison Finding Evidence** selects a side/finding, reloads the retained job and checks the original scope/fingerprint/all untracked paths before opening read-only source. Changed source is refused. Deleted history clears the report; explicit review-history refresh, deletion/retention changes or reconnect also invalidate it. External history changes require an explicit read. Already opened source documents remain independent historical copies. No model/agent hook is enabled. See the project's `docs/stage-7c-2.md` walkthrough.
+See the [project setup](https://github.com/hemantsoni23/CodeTrace-AI/blob/main/docs/setup.md), [demo](https://github.com/hemantsoni23/CodeTrace-AI/blob/main/docs/demo.md), [API](https://github.com/hemantsoni23/CodeTrace-AI/blob/main/docs/api.md), and [privacy guide](https://github.com/hemantsoni23/CodeTrace-AI/blob/main/docs/privacy.md). Licensed under MIT; the full LICENSE is included.

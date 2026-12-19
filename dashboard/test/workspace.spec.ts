@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 
 async function signIn(page: Page) {
   await page.goto('/');
@@ -641,5 +642,62 @@ test('evaluation comparison pins, scoring limits, refresh, export and deleted-ru
   await panel.getByRole('button', { name: 'Compare evaluation reports' }).click();
   await expect(panel.getByRole('alert')).toContainText('Evaluation job not found');
   await expect(report).toHaveCount(0);
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+});
+
+test('release themes, keyboard access and WCAG checks across the main workflows', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const fixture = JSON.parse(await readFile('test-results/workspace.json', 'utf8'));
+  const audit = async () => {
+    const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(result.violations.map(value => ({ id: value.id, impact: value.impact, nodes: value.nodes.map(node => node.target) }))).toEqual([]);
+  };
+  const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  await page.emulateMedia({ colorScheme: 'dark' }); await page.goto('/');
+  await expect(page.getByLabel('Local access token')).toBeVisible();
+  expect(await scheme()).toBe('dark'); await audit();
+  await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('light');
+  expect(await scheme()).toBe('light'); await audit();
+  await page.emulateMedia({ colorScheme: 'light' }); await page.goto('/');
+  await page.keyboard.press('Tab'); await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
+  await page.keyboard.press('Enter'); await expect(page.locator('#main')).toBeFocused();
+  await signIn(page);
+  await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark');
+  await page.getByRole('button', { name: 'Evaluations', exact: true }).click();
+  await expect(page.getByText(/Pinned dataset SHA-256/)).toBeVisible(); await audit();
+  await writeFile(path.join(fixture.first, 'sample.py'), 'try:\n    work()\nexcept:\n    pass\n');
+  await register(page, fixture.first, 'Release demo');
+  await page.getByRole('button', { name: /sample.py/ }).click();
+  await expect(page.getByLabel('After range 1')).toContainText('except:'); await audit();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({ path: 'test-results/release-dashboard-dark.png', fullPage: false });
+  await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('light'); await audit();
+  await page.screenshot({ path: 'test-results/release-dashboard-light.png', fullPage: false });
+  await page.getByRole('button', { name: 'Review unstaged snapshot', exact: true }).click();
+  await page.getByRole('button', { name: 'Start deterministic review', exact: true }).click();
+  await expect(page.getByLabel('Feedback for sample.py:3')).toBeEnabled(); await audit();
+  await page.getByRole('button', { name: 'Index', exact: true }).click(); await audit();
+  await page.getByRole('button', { name: 'Provenance', exact: true }).click(); await audit();
+  const headers = { Authorization: `Bearer ${'e'.repeat(43)}` };
+  const ids: string[] = [];
+  for (let index = 0; index < 2; index++) {
+    const response = await request.post('/api/v1/evaluations', { headers, data: { dataset_id: 'python-review-v1', split: 'all' } });
+    expect(response.status()).toBe(202); ids.push((await response.json()).id);
+  }
+  for (const id of ids) await expect.poll(async () => (await (await request.get(`/api/v1/evaluations/${id}`, { headers })).json()).status, { timeout: 30_000 }).toBe('completed');
+  await page.getByRole('button', { name: 'Evaluations', exact: true }).click();
+  await page.getByLabel('Baseline evaluation ID').fill(ids[0]); await page.getByLabel('Candidate evaluation ID').fill(ids[1]);
+  await page.getByRole('button', { name: 'Compare evaluation reports' }).click();
+  await expect(page.getByLabel('Evaluation comparison report', { exact: true })).toContainText('24 selected cases'); await audit();
+  await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark'); await audit();
+  await page.getByLabel('Compare evaluations', { exact: true }).evaluate(element => element.scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: 'test-results/release-comparison-dark.png', fullPage: false });
+  await page.setViewportSize({ width: 390, height: 844 }); await audit();
+  const scroll = page.getByRole('region', { name: 'Execution and coverage comparison table', exact: true });
+  await scroll.focus(); await expect(scroll).toBeFocused(); await page.keyboard.press('ArrowRight');
+  expect(await scroll.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByLabel('Compare evaluations', { exact: true }).evaluate(element => element.scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: 'test-results/release-mobile-dark.png', fullPage: false });
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
 });

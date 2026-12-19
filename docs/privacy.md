@@ -1,5 +1,11 @@
 # Local processing
 
+## Current 1.0.0 boundary
+
+The local MVP serves a dashboard and API, persists metadata/findings/evaluations in private SQLite, and optionally calls an explicitly configured loopback model. Source/diffs/prompts are transient, but model finding text can quote source. Later sections describe each feature; earlier stage-only descriptions are historical. No automatic agent capture is enabled.
+
+Theme selection lives in page memory only; it creates no browser storage or new service record. Screenshots/exports are user-controlled copies and can contain paths or finding text. Release artifacts contain implementation, synthetic fixtures and license notices, never a token or user database. Uninstalling binaries does not delete state; use the [removal instructions](install-bundle.md) for the exact state directory, independent backups and optional separately opted-in lab configuration.
+
 ## Historical Stage 1 inspector
 
 Stage 1 makes no network requests and has no account, telemetry, hosted backend, database, or model integration. It reads Git metadata and bounded source snapshots to display local diffs. Source and diffs exist in process/editor memory; CodeTrace does not persist them to disk.
