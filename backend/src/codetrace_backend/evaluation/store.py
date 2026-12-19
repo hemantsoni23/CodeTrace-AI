@@ -144,15 +144,18 @@ class EvaluationStore:
     def get(self, identifier):
         with self.database.connection() as connection:
             connection.execute("BEGIN")
-            row = connection.execute(SELECT + " WHERE e.id=?", (identifier,)).fetchone()
-            if row is None:
-                raise ServiceError("EVALUATION_NOT_FOUND", "Evaluation job not found.", 404)
-            job = self.record(row)
-            if connection.execute("PRAGMA user_version").fetchone()[0] >= 9:
-                from .judgments import attach_judgments
+            return self.read(connection, identifier)
 
-                attach_judgments(connection, job)
-            return job
+    def read(self, connection, identifier):
+        row = connection.execute(SELECT + " WHERE e.id=?", (identifier,)).fetchone()
+        if row is None:
+            raise ServiceError("EVALUATION_NOT_FOUND", "Evaluation job not found.", 404)
+        job = self.record(row)
+        if connection.execute("PRAGMA user_version").fetchone()[0] >= 9:
+            from .judgments import attach_judgments
+
+            attach_judgments(connection, job)
+        return job
 
     def replay(self, key, request_hash):
         if key is None:

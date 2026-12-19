@@ -536,6 +536,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evaluations/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare Evaluations */
+        get: operations["compare_evaluations_api_v1_evaluations_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/evaluation-datasets": {
         parameters: {
             query?: never;
@@ -1083,6 +1100,116 @@ export interface components {
         CodexHookInspectionCreate: {
             event: components["schemas"]["CodexHookInput"];
         };
+        /** ComparedCase */
+        ComparedCase: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Split
+             * @enum {string}
+             */
+            split: "development" | "held_out";
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "issue" | "clean" | "ambiguous";
+            /** Known Issues */
+            known_issues: number;
+            /** Snapshot Hash */
+            snapshot_hash: string | null;
+            baseline: components["schemas"]["ComparedCaseResult"];
+            candidate: components["schemas"]["ComparedCaseResult"];
+            /** Changed Fields */
+            changed_fields: string[];
+        };
+        /** ComparedCaseResult */
+        ComparedCaseResult: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "completed" | "failed" | "cancelled" | "not_run";
+            /** Error Code */
+            error_code: string | null;
+            /** Checks Run */
+            checks_run: number;
+            /** Findings */
+            findings: number;
+            /** Skipped Files */
+            skipped_files: number;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Snapshot Hash */
+            snapshot_hash: string | null;
+            /** Model */
+            model: string | null;
+            /** Model Digest */
+            model_digest: string | null;
+            /** Runtime Version */
+            runtime_version: string | null;
+            /** Requested Context */
+            requested_context: string | null;
+            /** Effective Context */
+            effective_context: string | null;
+            /** Context Bytes */
+            context_bytes: number | null;
+            /** Related Files */
+            related_files: number | null;
+            /** Judgment Revision */
+            judgment_revision: number | null;
+            /** True Positives */
+            true_positives: number | null;
+            /** False Positives */
+            false_positives: number | null;
+            /** False Negatives */
+            false_negatives: number | null;
+        };
+        /** ComparedEvaluation */
+        ComparedEvaluation: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "completed" | "failed" | "cancelled";
+            /**
+             * Report Status
+             * @enum {string}
+             */
+            report_status: "completed" | "completed_with_errors" | "cancelled" | "timed_out";
+            /** Dataset Sha256 */
+            dataset_sha256: string;
+            options: components["schemas"]["EvaluationCreate"];
+            /** Backend Version */
+            backend_version: string;
+            /** Matching Policy */
+            matching_policy: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Error Message */
+            error_message: string | null;
+            environment: components["schemas"]["EvaluationEnvironment"];
+            metrics: components["schemas"]["EvaluationMetrics"];
+            /** Duration Ms */
+            duration_ms: number;
+            quality: components["schemas"]["ComparisonQuality"];
+        };
         /** ComparisonCounts */
         ComparisonCounts: {
             /** Baseline Findings */
@@ -1111,6 +1238,37 @@ export interface components {
             baseline_finding_ids: string[];
             /** Candidate Finding Ids */
             candidate_finding_ids: string[];
+        };
+        /** ComparisonQuality */
+        ComparisonQuality: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "deterministic_proxy" | "human_judgment";
+            /**
+             * Policy
+             * @enum {string}
+             */
+            policy: "exact_rule_anchor_v1" | "human_issue_assignment_v1";
+            /** Available */
+            available: boolean;
+            /** Pending Cases */
+            pending_cases: number;
+            /** Uncertain Findings */
+            uncertain_findings: number;
+            /** True Positives */
+            true_positives: number | null;
+            /** False Positives */
+            false_positives: number | null;
+            /** False Negatives */
+            false_negatives: number | null;
+            /** Precision */
+            precision: number | null;
+            /** Recall */
+            recall: number | null;
+            /** False Positives Per Clean Change */
+            false_positives_per_clean_change: number | null;
         };
         /** ContextItem */
         ContextItem: {
@@ -1430,6 +1588,53 @@ export interface components {
         /** ErrorResponse */
         ErrorResponse: {
             error: components["schemas"]["ErrorDetail"];
+        };
+        /** EvaluationComparison */
+        EvaluationComparison: {
+            /**
+             * Format Version
+             * @default 1
+             * @constant
+             */
+            format_version: 1;
+            /**
+             * Comparison Policy
+             * @default same_cases_and_scoring_v1
+             * @constant
+             */
+            comparison_policy: "same_cases_and_scoring_v1";
+            /**
+             * Computed At
+             * Format: date-time
+             */
+            computed_at: string;
+            dataset: components["schemas"]["DatasetSummary"];
+            /** Selected Cases */
+            selected_cases: number;
+            /** Known Issues */
+            known_issues: number;
+            /** Clean Cases */
+            clean_cases: number;
+            /** Ambiguous Cases */
+            ambiguous_cases: number;
+            baseline: components["schemas"]["ComparedEvaluation"];
+            candidate: components["schemas"]["ComparedEvaluation"];
+            /** Quality Comparable */
+            quality_comparable: boolean;
+            /** Quality Blockers */
+            quality_blockers: string[];
+            /** Configuration Differences */
+            configuration_differences: string[];
+            /** Environment Differences */
+            environment_differences: string[];
+            /** Structural Deltas */
+            structural_deltas: components["schemas"]["MetricDelta"][];
+            /** Quality Deltas */
+            quality_deltas: components["schemas"]["MetricDelta"][];
+            /** Cases */
+            cases: components["schemas"]["ComparedCase"][];
+            /** Warnings */
+            warnings: string[];
         };
         /** EvaluationConfiguration */
         EvaluationConfiguration: {
@@ -2519,6 +2724,17 @@ export interface components {
              * @default 8192
              */
             max_context_bytes: number;
+        };
+        /** MetricDelta */
+        MetricDelta: {
+            /** Name */
+            name: ("completed_cases" | "failed_cases" | "cancelled_cases" | "not_run_cases" | "findings" | "skipped_files" | "no_checks_cases" | "location_validity" | "completion_rate" | "failure_rate" | "mean_duration_ms" | "p95_duration_ms" | "duration_ms") | ("true_positives" | "false_positives" | "false_negatives" | "precision" | "recall" | "false_positives_per_clean_change");
+            /** Baseline */
+            baseline: number | null;
+            /** Candidate */
+            candidate: number | null;
+            /** Delta */
+            delta: number | null;
         };
         /** OutcomeFile */
         OutcomeFile: {
@@ -8381,6 +8597,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContextPreview"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Method Not Allowed */
+            405: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Request Timeout */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    compare_evaluations_api_v1_evaluations_compare_get: {
+        parameters: {
+            query: {
+                baseline_id: string;
+                candidate_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationComparison"];
                 };
             };
             /** @description Bad Request */

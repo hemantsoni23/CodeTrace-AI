@@ -1,6 +1,6 @@
 # CodeTrace API reference
 
-This document covers every HTTP endpoint implemented through checkpoint **8A.3**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 57 API operations, including persistent evaluations, history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
+This document covers every HTTP endpoint implemented through checkpoint **8B**, including addresses, authentication, request bodies, query parameters, responses, and errors. There are 58 API operations, including persistent evaluations, history, run comparison, feedback, retention, local-model readiness, saved-file indexing, search, checked source, context preview, source labels and hook-example inspection. Dashboard, VS Code, and CLI use the same backend. Example IDs, timestamps, and fingerprints are illustrative; use values returned by your running service.
 
 ## Connection and setup
 
@@ -9,7 +9,7 @@ This document covers every HTTP endpoint implemented through checkpoint **8A.3**
 | Default origin | `http://127.0.0.1:8765` |
 | API base address | `http://127.0.0.1:8765/api/v1` |
 | API version | `1` |
-| Service version | `0.16.0` |
+| Service version | `0.17.0` |
 | Request/response format | JSON; body-bearing requests use `Content-Type: application/json` |
 | Authentication | Local bearer token, or an opaque browser session with the rules below |
 | Generated contract | Authenticated `GET /api/v1/schema`; export with the CLI |
@@ -94,6 +94,7 @@ All paths below are relative to `http://127.0.0.1:8765` unless the port is overr
 | POST | `/api/v1/evaluations` | 202 | Pin a bundled dataset and enqueue an evaluation. |
 | GET | `/api/v1/evaluations` | 200 | Filter/page persistent evaluation summaries. |
 | GET | `/api/v1/evaluations/{evaluation_id}` | 200 | Inspect original manifest, progress, status and saved report. |
+| GET | `/api/v1/evaluations/compare` | 200 | Compare retained reports/current judgments with explicit input/scoring limits. |
 | POST | `/api/v1/evaluations/{evaluation_id}/cancel` | 200 | Request durable cooperative cancellation. |
 | POST | `/api/v1/evaluations/{evaluation_id}/retry` | 202 | Create a linked evaluation against the same dataset hash. |
 | DELETE | `/api/v1/evaluations/{evaluation_id}` | 200 | Delete a terminal evaluation and collect an unused manifest. |
@@ -151,7 +152,7 @@ Response, **200**:
 ```json
 {
   "api_version": 1,
-  "service_version": "0.16.0",
+  "service_version": "0.17.0",
   "instance_id": "11111111-1111-4111-8111-111111111111",
   "uptime_seconds": 42,
   "capabilities": ["comparison", "adapter_inspection", "provenance", "context", "search", "indexing", "local_model", "service", "sessions", "repositories", "changes", "reviews", "jobs", "history", "feedback", "retention"],
@@ -1319,7 +1320,7 @@ The example request file must contain the `{event: ...}` wrapper. CLI `provenanc
 
 ## Standalone Codex validation lab (7B.2 preparation)
 
-Backend package **0.12.0** introduced `codetrace-codex-lab`. This is an offline experimental CLI, with **no HTTP address, service token, database migration or new API operation**. The current API has **57 operations/45 paths** including persistent evaluations; its adapter assessment still reports capture unsupported/disabled. The lab does not ingest events into the backend or enable production attribution.
+Backend package **0.12.0** introduced `codetrace-codex-lab`. This is an offline experimental CLI, with **no HTTP address, service token, database migration or new API operation**. The current API has **58 operations/46 paths** including persistent evaluations; its adapter assessment still reports capture unsupported/disabled. The lab does not ingest events into the backend or enable production attribution.
 
 | Command | Input | Output / failure behavior |
 | --- | --- | --- |
@@ -1660,3 +1661,44 @@ Errors: **409 EVALUATION_NOT_JUDGEABLE** for unsupported lifecycle/provider/ambi
 **Address:** `http://127.0.0.1:8765/api/v1/evaluations/<UUID>/cases/new-bare-handler/judgment?expected_revision=1`. **Body:** none. Required query `expected_revision` integer >=0. **Authentication:** same write policy as PUT.
 
 Returns **200 EvaluationJob**, clears this case from quality scoring, increments its revision and retains a null-decision tombstone to prevent stale edit replay. The report is unchanged; pending counts increase and quality rates become null as needed. This is not a full judgment edit history. It has the same judgeability/revision/existence/size/auth errors as PUT. Full evaluation deletion cascades its judgments/tombstones. Backups and independent exports can retain prior decisions.
+
+## Evaluation comparison (8B)
+
+Backend **0.17.0 / API 1 / schema 9**, dashboard **0.11.0**, extension **0.9.0**. Capability `evaluation_comparison` identifies the new read operation. There are **58 operations / 46 paths**. Existing service commands, offline deterministic evaluation and original reports are unchanged; no migration/dependency or queued comparison job is added.
+
+### GET /api/v1/evaluations/compare
+
+**Address:** `http://127.0.0.1:8765/api/v1/evaluations/compare?baseline_id=<UUID>&candidate_id=<UUID>`. **Authentication:** bearer or the existing same-origin session/read proof. **Body:** none. Required query fields `baseline_id` and `candidate_id` are distinct retained evaluation UUIDs. Order sets the signed delta direction; it need not follow creation time.
+
+Both runs need terminal reports. Completed, failed-with-report and cancelled-with-partial-report results can be inspected. Queued/running work and terminal jobs without reports cannot be compared. Both original source-free manifests (ID/version/hash/labels) and ordered selected case IDs must match. Different subsets are rejected rather than intersected. Saved reader limits and available snapshot hashes must agree. A failed case may have an unavailable hash; each side's actual metadata stays visible. Different request splits selecting identical actual case IDs are allowed and disclosed.
+
+Returns **200 EvaluationComparison**, bounded to **4 MiB**. Both reports and current judgments are read in one SQLite transaction. It does not load the installed dataset, source/Git, runtime/model, current labels or another queue job. No comparison is persisted and no finding prose is returned.
+
+| Field | Meaning |
+| --- | --- |
+| `format_version`, `comparison_policy` | 1 and `same_cases_and_scoring_v1`. |
+| `computed_at`, `dataset` | Observation time and pinned source-free whole-dataset summary, including draft-label limitations/hash. |
+| `selected_cases`, `known_issues`, `clean_cases`, `ambiguous_cases` | Full selected denominator, distinct from whole-dataset metadata. |
+| `baseline`, `candidate` | ID/lifecycle/report status, original options/backend/policy/times/safe errors, recorded environment, metrics, total duration and selected quality summary. |
+| `quality_comparable`, `quality_blockers` | Whether subtraction is eligible. Blockers: baseline_quality_incomplete, candidate_quality_incomplete, different_scoring_methods. |
+| `configuration_differences`, `environment_differences` | Names of differing recorded fields; original values remain in each run summary. |
+| `structural_deltas`, `quality_deltas` | Typed `{name, baseline, candidate, delta}` numeric/null entries. Delta is candidate−baseline, null when ineligible or either operand undefined. |
+| `cases` | One row per selected case, original order: ID/title/split/label/known-issue count/common hash, each side's execution/coverage/duration/saved hash, observed model/digest/runtime/context bytes/effective mode/related count, judgment revision and eligible quality counts. `changed_fields` lists differing coverage/context/count fields; duration alone is omitted. |
+| `warnings` | Draft-label/method/subset, observational timing/environment, snapshot freshness and provenance limitations. |
+
+Structural names: completed_cases, failed_cases, cancelled_cases, not_run_cases, findings, skipped_files, no_checks_cases, location_validity, completion_rate, failure_rate, mean_duration_ms, p95_duration_ms and duration_ms. Rates are fractions; duration fields are milliseconds. These describe execution/coverage, not usefulness. Only aggregate timing observations are retained; the recorded OS/architecture do not establish identical hardware, memory pressure or runtime load.
+
+Each run's `quality` has `basis` (deterministic_proxy or human_judgment), `policy` (exact_rule_anchor_v1 or human_issue_assignment_v1), available, pending_cases, uncertain_findings and the six quality fields: true_positives, false_positives, false_negatives, precision, recall, false_positives_per_clean_change. Ineligible quality values stay null. For models, the original automatic metrics remain null even when separate human quality is available. Case quality is withheld unless that run's aggregate quality is available; ambiguous cases remain unscored.
+
+Quality deltas require both quality summaries available and the same policy. Comparing a proxy and fully judged model shows both sides without subtracting them. A cleared judgment's nonzero revision remains visible while the case becomes pending. Later edits/deletion require another comparison; returned revisions/time describe this read only. No semantic matching, automatic winner, ground-truth/causal-effect/statistical-significance claim is made.
+
+Errors: **409 EVALUATION_COMPARISON_SAME_RUN**; **409 EVALUATION_COMPARISON_NO_REPORT** for active jobs/no retained report; **409 EVALUATION_COMPARISON_INPUT_MISMATCH** for different manifests/selections/snapshots/limits; **409 EVALUATION_COMPARISON_UNAVAILABLE** for inconsistent typed execution, duplicate finding identities, finding/case hash mismatch or invalid exact-score assignments/anchors; **409 EVALUATION_UNAVAILABLE** for corrupt retained data/judgments; **404 EVALUATION_NOT_FOUND** for either missing/deleted job; **422** malformed/missing UUID query; **413 RESPONSE_TOO_LARGE** without partial output. Existing authentication/Origin and safe database errors apply.
+
+CLI equivalent, using the running API and reading the private token file automatically:
+
+```sh
+backend/.venv/bin/codetrace-server evaluations compare "$baseline_id" "$candidate_id" \
+  --output /tmp/codetrace-comparison.json --data-dir /tmp/codetrace-stage8b
+```
+
+Optional `--output` creates a new private 0600 JSON export and refuses existing paths/final symlinks. Comparison is a read and has no Idempotency-Key. The CLI requires the evaluation_comparison capability and preserves an explicit allowlist of safe evaluation error codes, with generic error messages. Unrecognized server codes/messages are not echoed. The [8B walkthrough](stage-8b.md) supplies complete submission/wait/comparison and dashboard steps.

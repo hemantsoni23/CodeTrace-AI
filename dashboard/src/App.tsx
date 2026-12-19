@@ -155,7 +155,7 @@ function Workspace({ api, onError, onSignOut }: { api: ApiClient; onError: (erro
       {busy && <p role="status" className="operation-status">Updating repository workspace…</p>}
       {registering ? <Registration api={api} onError={onError} onCancel={() => setRegistering(false)} onRegistered={async repository => {
         window.history.replaceState(null, '', window.location.pathname); setReviewId(null); setReviewDraft(null); setActive(repository); setRegistering(false); await perform(load);
-      }} /> : tab === 'evaluations' ? status?.capabilities.includes('evaluation_models') ? <EvaluationWorkspace api={api} onError={onError} /> : <p className="notice">Evaluation controls require backend 0.16.0 or later. Upgrade and restart the service.</p> : active ? <>
+      }} /> : tab === 'evaluations' ? status?.capabilities.includes('evaluation_comparison') ? <EvaluationWorkspace api={api} onError={onError} /> : <p className="notice">Evaluation controls require backend 0.17.0 or later. Upgrade and restart the service.</p> : active ? <>
         <nav className="workspace-tabs" aria-label="Repository pages"><button aria-current={tab === 'changes' ? 'page' : undefined} onClick={() => setTab('changes')}>Changes</button>
           <button aria-current={tab === 'reviews' ? 'page' : undefined} onClick={() => setTab('reviews')}>Reviews</button>
           <button aria-current={tab === 'index' ? 'page' : undefined} onClick={() => setTab('index')}>Index</button><button aria-current={tab === 'provenance' ? 'page' : undefined} onClick={() => setTab('provenance')}>Provenance</button></nav>

@@ -2,7 +2,7 @@
 
 A local-first code intelligence and AI review platform for Python repositories, under development.
 
-**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental indexing, filename/symbol/identifier search, checked source excerpts, and explainable AST/related context are available. Preview context without a model, then explicitly select it for local-model reviews. Explicit snapshot-bound human/AI self-report labels and evidence views are available. A dated Codex capability assessment and metadata-only hook-example inspection are available. Compare completed saved runs in the dashboard, VS Code or CLI with disclosed matching limits. Filter findings by severity, category, rule and path without changing saved results or comparison totals. An offline deterministic evaluation CLI runs a versioned 24-case synthetic dataset and reports exact rule/anchor scores, misses, skips and execution failures. Persistent evaluations are available in the dashboard, API and CLI, with explicit local-model/context controls, bounded case subsets, source inspection and revision-checked human issue assignments. Model quality stays unscored until judgments are complete. Live agent capture remains pending opt-in validation.
+**Available now:** review saved Python changes from a browser dashboard, VS Code, or CLI through one authenticated local backend. Register trusted repositories, inspect separate staged/unstaged scopes, run the deterministic PY001 check, track/cancel/retry jobs, filter and page persisted history, rate findings, manage retention/deletion, and navigate to fingerprint-checked evidence. Jobs and finding IDs survive service restart. Optional local-model review is available in all three clients, with explicit installed-model selection, bounded context and independently validated output. Incremental indexing, filename/symbol/identifier search, checked source excerpts, and explainable AST/related context are available. Preview context without a model, then explicitly select it for local-model reviews. Explicit snapshot-bound human/AI self-report labels and evidence views are available. A dated Codex capability assessment and metadata-only hook-example inspection are available. Compare completed saved runs in the dashboard, VS Code or CLI with disclosed matching limits. Filter findings by severity, category, rule and path without changing saved results or comparison totals. An offline deterministic evaluation CLI runs a versioned 24-case synthetic dataset and reports exact rule/anchor scores, misses, skips and execution failures. Persistent evaluations are available in the dashboard, API and CLI, with explicit local-model/context controls, bounded case subsets, source inspection and revision-checked human issue assignments. Model quality stays unscored until judgments are complete. Compare saved evaluations with explicit scoring-method, case-selection and coverage limits. Live agent capture remains pending opt-in validation.
 
 The platform will let a developer register trusted local repositories, review saved changes, inspect evidence and shared history from a dashboard or editor, and run reproducible evaluations. Deterministic checks will work without a model; optional AI review will use an explicitly configured local runtime. Source attribution will report recorded evidence or user labels, with unknown as the default.
 
@@ -307,11 +307,29 @@ flowchart LR
 
 Automatic PY001 scores remain a draft rule/anchor proxy. Model precision/recall stay null until every eligible completed case has decisive human judgments. A one-case model smoke test is not a full-corpus result; public held-out labels are not an independent benchmark. Provenance remains unevaluated.
 
-Backend **0.16.0/API 1/schema 9**, dashboard **0.10.0**, extension **0.9.0**. Schema-8 upgrade creates a private backup and adds only separate judgment records. See the [8A.3 walkthrough](docs/stage-8a-3.md) for a model-free test, a one-case model CLI example, judgment/deletion behavior and migration details. Cross-run evaluation comparison follows in 8B.
+Backend **0.16.0/API 1/schema 9**, dashboard **0.10.0**, extension **0.9.0**. Schema-8 upgrade creates a private backup and adds only separate judgment records. See the [8A.3 walkthrough](docs/stage-8a-3.md) for a model-free test, a one-case model CLI example, judgment/deletion behavior and migration details. Cross-run evaluation comparison is available in 8B below.
+
+## Compare evaluation runs
+
+Stage **8B** adds **Compare evaluations** to the dashboard and `evaluations compare BASELINE_UUID CANDIDATE_UUID` to the CLI. Compare the same pinned dataset/labels and selected cases; incompatible subsets are refused. The report shows execution/coverage, timing, original configurations/environments, observed model/context metadata, current judgment revisions and per-case differences. No inference rerun is needed.
+
+```mermaid
+flowchart LR
+    Pins["Baseline and candidate evaluation IDs"] --> Read["One retained-results and judgments snapshot"]
+    Read --> Align["Same dataset and selected cases"]
+    Align --> Coverage["Coverage, context and timing differences"]
+    Align --> Quality["Quality deltas only for complete results using the same scoring method"]
+    Coverage --> Report["Dashboard, CLI and JSON export"]
+    Quality --> Report
+```
+
+Quality deltas require both completed results and the same scoring policy. A deterministic exact-rule proxy and human model judgments remain separate methods. Pending/uncertain decisions and undefined rates stay unavailable. Delta means candidate minus baseline; no automatic winner, semantic bug/fix verdict or statistically significant timing claim is made.
+
+Backend **0.17.0/API 1/schema 9**, dashboard **0.11.0**, extension **0.9.0**. No new migration/dependency. See the [8B walkthrough](docs/stage-8b.md) for a model-free comparison, export, alignment/refusal rules and hardening evidence. Release-readiness checks follow in Stage 9.
 
 ## Architecture roadmap
 
-The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, optional local-model review, both-client controls and an initial real-model sample are implemented. Stage 6 implements incremental saved-file indexing and bounded, explainable related-context retrieval. Explicit self-report labels and fixture provenance contracts are implemented in 7A. Saved-run comparison and finding filters are implemented in 7C. 8A.1–8A.3 provide offline and persistent evaluations, dashboard controls, optional model/context runs and explicit human judgments. Real adapters and cross-run evaluation comparison remain planned.
+The diagram shows the **target platform**. The dashboard, API, authentication, repository registry, SQLite metadata, and Git snapshots are implemented. Both clients use the API. Persistent jobs, PY001, optional local-model review, both-client controls and an initial real-model sample are implemented. Stage 6 implements incremental saved-file indexing and bounded, explainable related-context retrieval. Explicit self-report labels and fixture provenance contracts are implemented in 7A. Saved-run comparison and finding filters are implemented in 7C. 8A.1–8A.3 provide offline and persistent evaluations, dashboard controls, optional model/context runs and explicit human judgments. Stage 8B adds same-case evaluation comparisons and focused security/recovery/size checks. Live agent capture remains pending validation.
 
 ```mermaid
 flowchart LR
@@ -509,7 +527,7 @@ To use an existing editor instead, set `CODETRACE_VSCODE_EXECUTABLE='/Applicatio
 | 5 | Optional validated local-model review | 5A–5B complete: validated provider, all-client controls and a documented real-model sample. |
 | 6 | Incremental indexing and explainable related-context retrieval | 6A–6B complete: index jobs, search, checked source and optional AST/related review context. |
 | 7 | Source evidence, opt-in provenance adapter, and run comparison | 7A/7B.1/7C.1–7C.2 implemented. 7B.2 live validation awaits configuration opt-in; evaluation proceeds independently in Stage 8. |
-| 8 | Labelled evaluation jobs, dashboard comparisons, and hardening | 8A.1–8A.3 implemented: corpus/scoring, persistent jobs, dashboard/model/context controls and human judgments. 8B evaluation comparison and hardening follows. |
+| 8 | Labelled evaluation jobs, dashboard comparisons, and hardening | 8A.1–8B implemented: corpus/scoring, persistent jobs, dashboard/model controls, human judgments, same-case comparisons and focused hardening. Stage 9 covers release readiness. |
 | 9 | Accessible clients, fresh installation/upgrade, documentation, and demo | Planned. |
 
 Each stage is split into small runnable checkpoints in the [delivery plan](docs/stages.md). Focused tests accompany implementation; the broader evaluation milestone follows the review/context work. The roadmap is estimated at 12–16 working weeks, with actual duration dependent on implementation and validation. No accuracy or performance claims are made before measurement.

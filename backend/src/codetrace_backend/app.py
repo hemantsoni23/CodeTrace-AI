@@ -172,6 +172,7 @@ def create_app(
             instance_id=instance,
             uptime_seconds=max(0, int(time.monotonic() - started)),
             capabilities=[
+                "evaluation_comparison",
                 "evaluation_models",
                 "evaluations",
                 "comparison",

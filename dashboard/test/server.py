@@ -71,6 +71,8 @@ def main() -> None:
                 json.dumps(evaluation_output),
                 '{"findings":[]}',
             ]
+            comparison_runtime = ModelServer()
+            comparison_runtime.answers = ['{"findings":[]}']
             try:
                 fixture.write_text(
                     json.dumps(
@@ -80,6 +82,7 @@ def main() -> None:
                             "model_runtime": model_runtime.origin,
                             "model_tag": "fixture-code:1",
                             "evaluation_runtime": evaluation_runtime.origin,
+                            "comparison_runtime": comparison_runtime.origin,
                         }
                     )
                 )
@@ -104,6 +107,7 @@ def main() -> None:
             finally:
                 model_runtime.close()
                 evaluation_runtime.close()
+                comparison_runtime.close()
     finally:
         faulthandler.cancel_dump_traceback_later()
 

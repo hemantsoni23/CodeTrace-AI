@@ -578,3 +578,68 @@ test('explicit model evaluation records context and requires source inspection a
   expect(job.result.cases.some((value: {reviewer?: {context_selection?: {effective: string}}}) => value.reviewer?.context_selection?.effective === 'related')).toBe(true);
   expect(job.judgment_summary.precision).toBeNull();
 });
+
+test('evaluation comparison pins, scoring limits, refresh, export and deleted-run handling', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const fixture = JSON.parse(await readFile('test-results/workspace.json', 'utf8'));
+  const headers = { Authorization: `Bearer ${'e'.repeat(43)}` };
+  const ids: string[] = [];
+  for (let index = 0; index < 3; index++) {
+    const response = await request.post('/api/v1/evaluations', { headers, data: {
+      dataset_id: 'python-review-v1', case_ids: ['new-bare-handler'],
+      ...(index === 2 ? { provider: 'local_model', local_model: { runtime_url: fixture.comparison_runtime, model: fixture.model_tag, local_only: true }, context: { mode: 'related' } } : {}),
+    } });
+    expect(response.status()).toBe(202); ids.push((await response.json()).id);
+  }
+  for (const id of ids) await expect.poll(async () => (await (await request.get(`/api/v1/evaluations/${id}`, { headers })).json()).status, { timeout: 30_000 }).toBe('completed');
+  await signIn(page); await page.getByRole('button', { name: 'Evaluations', exact: true }).click();
+  const history = page.getByLabel('Evaluation history', { exact: true });
+  const detail = page.getByLabel('Evaluation detail', { exact: true });
+  const panel = page.getByLabel('Compare evaluations', { exact: true });
+  await history.getByRole('button').filter({ hasText: ids[0] }).click();
+  await expect(detail).toContainText(ids[0]); await expect(detail).toHaveAttribute('aria-busy', 'false');
+  await panel.getByRole('button', { name: 'Use selected evaluation as baseline' }).click();
+  await history.getByRole('button').filter({ hasText: ids[1] }).click();
+  await expect(detail).toContainText(ids[1]); await expect(detail).toHaveAttribute('aria-busy', 'false');
+  await panel.getByRole('button', { name: 'Use selected evaluation as candidate' }).click();
+  await page.getByRole('combobox', { name: 'Evaluation status filter', exact: true }).selectOption('failed');
+  await expect(history).toContainText('No evaluations match these filters.');
+  await panel.getByRole('button', { name: 'Compare evaluation reports' }).click();
+  const report = page.getByLabel('Evaluation comparison report', { exact: true });
+  await expect(report).toContainText('1 selected cases · 1 known issues');
+  await expect(report).toContainText('Quality deltas use the same scoring method');
+  await page.getByRole('combobox', { name: 'Comparison case filter', exact: true }).selectOption('clean');
+  await expect(report).toContainText('Showing 0 of 1 cases.');
+  await page.getByRole('combobox', { name: 'Comparison case filter', exact: true }).selectOption('');
+  const download = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Export evaluation comparison JSON' }).click();
+  const file = await download; const destination = `test-results/${file.suggestedFilename()}`;
+  await file.saveAs(destination); const exported = JSON.parse(await readFile(destination, 'utf8'));
+  expect(exported.baseline.id).toBe(ids[0]); expect(exported.candidate.id).toBe(ids[1]); expect(exported.quality_comparable).toBe(true);
+  expect(exported.cases).toHaveLength(1); expect(JSON.stringify(exported)).not.toContain('"before":');
+  await panel.getByLabel('Candidate evaluation ID').fill(ids[2]);
+  await panel.getByRole('button', { name: 'Compare evaluation reports' }).click();
+  await expect(report).toContainText('candidate quality incomplete');
+  const judgment = await request.put(`/api/v1/evaluations/${ids[2]}/cases/new-bare-handler/judgment`, { headers, data: { expected_revision: 0, decisions: [] } });
+  expect(judgment.ok()).toBe(true);
+  await page.getByRole('button', { name: 'Refresh evaluations', exact: true }).click();
+  await expect(report).toHaveCount(0);
+  await expect(panel.getByLabel('Baseline evaluation ID')).toHaveValue(ids[0]);
+  await expect(panel.getByLabel('Candidate evaluation ID')).toHaveValue(ids[2]);
+  await panel.getByRole('button', { name: 'Compare evaluation reports' }).click();
+  await expect(report).toContainText('different scoring methods');
+  await expect(report).not.toContainText('candidate quality incomplete');
+  await panel.getByRole('button', { name: 'Open baseline evaluation' }).click();
+  await expect(detail).toContainText(ids[0]); await expect(detail).toHaveAttribute('aria-busy', 'false');
+  await panel.getByLabel('Baseline evaluation ID').focus(); await expect(panel.getByLabel('Baseline evaluation ID')).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await panel.screenshot({ path: 'test-results/evaluation-comparison-mobile.png' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await panel.screenshot({ path: 'test-results/evaluation-comparison-desktop.png' });
+  expect((await request.delete(`/api/v1/evaluations/${ids[2]}`, { headers })).ok()).toBe(true);
+  await panel.getByRole('button', { name: 'Compare evaluation reports' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Evaluation job not found');
+  await expect(report).toHaveCount(0);
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+});

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiClient, errorText, type EvaluationCreate, type EvaluationDataset, type EvaluationEvidence, type EvaluationJob, type JudgmentCreate, type LocalModelOptions } from './api';
 import { ModelControls } from './ModelControls';
+import { EvaluationComparisonPanel } from './EvaluationComparisonPanel';
 
 const pending = (job: EvaluationJob) => job.status === 'queued' || job.status === 'running';
 const rate = (value: number | null | undefined) => value == null ? 'Not scored' : `${(100 * value).toFixed(1)}%`;
@@ -20,6 +21,7 @@ export function EvaluationWorkspace({ api, onError }: { api: ApiClient; onError:
   const [selected, setSelected] = useState(''), [job, setJob] = useState<EvaluationJob | null>(null);
   const [casePin, setCasePin] = useState(''), [formOpen, setFormOpen] = useState(true);
   const [refresh, setRefresh] = useState(0), [busy, setBusy] = useState(false), [confirmDelete, setConfirmDelete] = useState(false);
+  const [comparisonRevision, setComparisonRevision] = useState(0);
   const [error, setError] = useState('');
   const mutation = useRef<AbortController | null>(null), detailRead = useRef<AbortController | null>(null);
   const idempotency = useRef<{ identity: string; key: string } | null>(null);
@@ -66,7 +68,7 @@ export function EvaluationWorkspace({ api, onError }: { api: ApiClient; onError:
     return () => { controller.abort(); clearTimeout(timer); };
   }, [api, selected, refresh, fail, busy]);
 
-  const reload = () => { setError(''); setRefresh(value => value + 1); };
+  const reload = () => { setError(''); setRefresh(value => value + 1); setComparisonRevision(value => value + 1); };
   function keyFor(identity: string) {
     if (idempotency.current?.identity !== identity) idempotency.current = { identity, key: crypto.randomUUID() };
     return idempotency.current.key;
@@ -74,6 +76,7 @@ export function EvaluationWorkspace({ api, onError }: { api: ApiClient; onError:
   async function act(action: (signal: AbortSignal) => Promise<EvaluationJob | null>, collapseForm = false) {
     mutation.current?.abort(); detailRead.current?.abort();
     const controller = new AbortController(); mutation.current = controller;
+    setComparisonRevision(value => value + 1);
     setBusy(true); setError(''); setConfirmDelete(false);
     try {
       const value = await action(controller.signal);
@@ -123,6 +126,7 @@ export function EvaluationWorkspace({ api, onError }: { api: ApiClient; onError:
         <ul className="evaluation-history">{page.items.map(value => <li key={value.id}><button disabled={busy} aria-current={value.id === selected ? 'true' : undefined} onClick={() => { setError(''); setSelected(value.id); setConfirmDelete(false); }}><strong>{value.dataset.id} · {value.options.provider} · {value.options.split}</strong><span>{value.status} · {value.processed_cases}/{value.total_cases} · {value.created_at}</span><small>{value.id}</small></button></li>)}</ul>
         <div className="actions"><button disabled={busy || offset === 0} onClick={() => setOffset(Math.max(0, offset - 20))}>Previous evaluations</button><button disabled={busy || offset + page.items.length >= page.total} onClick={() => setOffset(offset + 20)}>Next evaluations</button></div></>}
     </section>
+    <EvaluationComparisonPanel api={api} selected={job} revision={comparisonRevision} disabled={busy} onOpen={setSelected} onError={onError} />
     {selected && <section aria-label="Evaluation detail" aria-busy={!job || busy}><h2>Evaluation detail</h2><p className="footnote">Evaluation ID: {selected}</p>
       {!job ? <p role="status">Loading selected evaluation…</p> : <><p role="status">{job.status} · {job.processed_cases}/{job.total_cases} cases attempted{job.cancel_requested ? ' · cancellation requested' : ''}</p>
         <p>Dataset {job.dataset.id} v{job.dataset.version} · {job.options.split} · backend {job.backend_version}</p><p className="footnote">Original dataset SHA-256: {job.dataset_sha256}</p>

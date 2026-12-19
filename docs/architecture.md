@@ -319,7 +319,7 @@ The dashboard will cover repository management, scoped diffs, jobs/findings, his
 3. **3B complete:** the extension uses HTTP with canonical-root matching, source preconditions, private token-file checks, version/restart diagnostics, and local navigation validation. No Python launcher or stdio path remains in the extension; the backend lifecycle is independent.
 4. **4A complete:** persistent jobs, lifecycle/recovery, one deterministic AST rule, safe findings and CLI/API are implemented. **4B complete:** shared review controls, findings, and checked evidence in both clients complete the first end-to-end review milestone. **4C complete:** filtered history, feedback, opt-in retention and confirmed finished-history deletion. **5A complete:** optional CLI/API local provider with bounded validation. **5B complete:** provider controls in both clients and a documented real-model sample. **6A complete:** incremental Python index jobs, API/CLI and dashboard metadata. **6B complete:** search, checked source and optional AST/related review context. **7A complete:** explicit source labels, evidence views and fixture contracts. **7B.1 complete:** dated Codex capability assessment and noncapturing example inspector. **7B.2 preparation implemented:** isolated validation lab; live activation and capture validation await configuration opt-in.
 
-Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented. **7C.1–7C.2** add saved-run comparison through API/CLI and both clients, including view-only finding filters and original-evidence guards. 8A.1 adds the offline evaluation CLI described below, calling shared services directly without the running API. 8A.2 adds persistent evaluation jobs described below. Real adapters and dashboard/model evaluation remain planned.
+Framework choices and API schemas are recorded in 2A after checking official documentation. The backend and React/TypeScript/Vite dashboard are implemented. **7C.1–7C.2** add saved-run comparison through API/CLI and both clients, including view-only finding filters and original-evidence guards. 8A.1 adds the offline evaluation CLI described below, calling shared services directly without the running API. 8A.2 adds persistent evaluation jobs described below. 8A.3 adds dashboard/model controls and human judgments; 8B adds same-case evaluation comparisons. Real agent capture remains pending validation.
 
 These boundaries reduce accidental path escape and execution through common Git integrations; they do not make trusted local tooling into a sandbox. Concurrent filesystem changes remain a limitation.
 
@@ -411,3 +411,23 @@ flowchart TD
 The model runner calls the production provider, output validator and context selector. Related mode builds/indexes only tracked files in that synthetic case through production IndexBuilder/IndexStore/ReviewContext in a disposable database; it does not touch registered repositories or the persistent index queue. Raw source is never executed or retained in reports. Requested/effective context and observed model/digest/runtime metadata are recorded per case; identity drift stops later cases. Case subsets are pinned in options/configuration, with selected denominators separate from whole-corpus metadata.
 
 Model automatic quality counts/rates stay null. Separate human issue assignments require every original finding once, one credit per expected issue, explicit inspection/confirmation of empty cases and no unresolved uncertainty before publishing quality rates. Ambiguous cases remain excluded; failed/unfinished runs cannot yield judged quality metrics. Judgments never alter the original report. Schema 9 adds revision-checked current decisions with clear tombstones and evaluation deletion cascade; source inspection reads only a matching installed asset. See [decision 0017](decisions/0017-model-evaluation-judgments.md).
+
+## Evaluation comparison and hardening (8B)
+
+`GET /api/v1/evaluations/compare` and `evaluations compare` reuse retained evaluation reports and current judgment state. `EvaluationStore.read(connection, id)` lets the comparison service load both runs and decisions through one caller-owned read transaction; ordinary detail GETs use the same reader. Concurrent deletion or judgment edits become visible to the next read. No comparison job/table, source collection or inference is added.
+
+```mermaid
+flowchart LR
+    Clients["Dashboard pins or CLI UUIDs"] --> Endpoint["Authenticated evaluation comparison"]
+    Endpoint --> Snapshot["One SQLite transaction"]
+    Snapshot --> Reports[("Pinned manifests and original reports")]
+    Snapshot --> Decisions[("Current judgment revisions")]
+    Reports --> Validate["Typed identity, assignment and input alignment"]
+    Decisions --> Validate
+    Validate --> Metrics["Structural differences and eligible same-method quality deltas"]
+    Metrics --> Output["Bounded transient comparison"]
+```
+
+The service rejects mismatched dataset manifests/selections/available snapshots/reader limits, invalid exact-score cardinalities/anchors and inconsistent finding identities. It projects compact metadata rather than returning duplicated findings/prompts/source. Structural metrics retain all selected cases, including failed/not-run outcomes. Completed deterministic proxies can compare to the same proxy; fully judged model runs compare under their human-assignment method. Mixed methods or pending/uncertain decisions produce no quality deltas. Single-run timing and environment differences remain observational.
+
+The dashboard keeps baseline/candidate pins in memory across history browsing and view filters. Explicit refresh and local mutations invalidate the report; reads are abortable and late responses ignored. Opening a side loads its original evaluation, whose source inspection still verifies the pinned installed bundle. Export records the current comparison/revisions independently of later deletion. Backend 0.17.0 retains API 1/schema 9; the new dashboard requires evaluation_comparison capability. See [decision 0018](decisions/0018-evaluation-comparisons.md) and the [8B guide](stage-8b.md).

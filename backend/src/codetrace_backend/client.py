@@ -45,6 +45,17 @@ class LocalClient:
                 error = payload.get("error", {})
                 code = error.get("code") if isinstance(error, dict) else None
                 allowed = {
+                    "EVALUATION_COMPARISON_SAME_RUN",
+                    "EVALUATION_COMPARISON_NO_REPORT",
+                    "EVALUATION_COMPARISON_UNAVAILABLE",
+                    "EVALUATION_COMPARISON_INPUT_MISMATCH",
+                    "EVALUATION_NOT_FOUND",
+                    "EVALUATION_UNAVAILABLE",
+                    "EVALUATION_CASES_INVALID",
+                    "EVALUATION_DATASET_NOT_FOUND",
+                    "EVALUATION_DATASET_CHANGED",
+                    "EVALUATION_DATASET_LIMIT",
+                    "EVALUATION_REPORT_TOO_LARGE",
                     "COMPARISON_SAME_RUN",
                     "COMPARISON_NOT_COMPLETED",
                     "COMPARISON_LIMIT",

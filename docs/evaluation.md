@@ -1,6 +1,6 @@
 # Evaluation protocol
 
-Checkpoint **8A.1** provides a deterministic offline evaluation foundation in backend **0.14.0**. It runs the production saved-change reader, PY001 analysis and evidence validation on a bundled synthetic corpus. 8A.2 adds persistent jobs/API using the same runner and scorer in backend 0.15.0. 8A.3 adds dashboard evaluation, explicit model/context runs, bounded case subsets and human judgments in backend 0.16.0. Cross-run comparison and provenance evaluation follow later. This is a measured fixture baseline with draft labels, not an independent accuracy benchmark.
+Checkpoint **8A.1** provides a deterministic offline evaluation foundation in backend **0.14.0**. It runs the production saved-change reader, PY001 analysis and evidence validation on a bundled synthetic corpus. 8A.2 adds persistent jobs/API using the same runner and scorer in backend 0.15.0. 8A.3 adds dashboard evaluation, explicit model/context runs, bounded case subsets and human judgments in backend 0.16.0. 8B adds same-case evaluation comparisons and focused hardening in backend 0.17.0. Provenance remains unevaluated. This is a measured fixture baseline with draft labels, not an independent accuracy benchmark.
 
 ## Dataset and labelling
 
@@ -103,3 +103,14 @@ Separate policy **human_issue_assignment_v1** accepts one decision for every ori
 When complete, TP=distinct matched issues, FP=explicit false positives, FN=selected known issues−TP. Precision=TP/(TP+FP), recall=TP/selected known issues, false positives per clean change=clean-case false positives/selected clean cases. Undefined denominators are null. Judgments are local decisions against draft labels, not independent ground truth. Plausible additional issues or disputed labels need separate audit; leave them uncertain rather than changing the fixture silently.
 
 Judgments replace per-case decisions using optimistic revisions; clearing retains a revision tombstone and makes the case pending. Original reports remain immutable. They survive restart and are exported together with current judgments. Explicit source inspection reads only the installed bundle matching the original dataset hash; older metadata/results remain readable if source changes. See the [8A.3 guide](stage-8a-3.md), [API contract](api.md) and [decision 0017](decisions/0017-model-evaluation-judgments.md).
+
+
+## Comparing saved evaluations (8B)
+
+`same_cases_and_scoring_v1` compares two distinct terminal retained reports and their current judgments in one SQLite snapshot. It requires the same pinned dataset manifest and ordered selected case IDs, matching reader limits and equal available saved snapshots. Failed/cancelled reports with partial outcomes are allowed for structural comparison; queued/running jobs, missing reports, mismatched inputs and inconsistent evidence are refused. No subset intersection, source read, inference or comparison persistence occurs.
+
+Structural candidate-minus-baseline differences cover completion/failure/cancellation/not-run counts, findings, skips/no-checks, valid-location/completion/failure rates and case/total durations. Original configuration, environment, observed per-case model/context metadata and judgment revisions remain visible. View filters do not recalculate denominators. Undefined rates/deltas remain null. Per-case changed_fields omit duration-only fluctuations.
+
+Quality deltas require complete results and one scoring method on both sides. Deterministic proxy/exact_rule_anchor_v1 compares to the same proxy; fully judged models compare with human_judgment/human_issue_assignment_v1. A mixed proxy/human comparison displays each side's available metrics but withholds deltas. Pending/uncertain/cleared human decisions and partial evaluations remain ineligible. Exact-rule assignment cardinalities/anchors and finding/snapshot identities are validated before comparison.
+
+Read computed_at and the per-case judgment revisions as an observation snapshot, not a permanent judgment history. Refresh after local or other-client mutations; independent exports keep the old observation. No automatic model ranking, causal context benefit, production accuracy, provenance score or statistical significance is inferred. The [8B guide](stage-8b.md) includes the runnable workflow, bounded scale-check methodology and remaining release checks.

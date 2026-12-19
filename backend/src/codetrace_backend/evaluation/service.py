@@ -8,6 +8,7 @@ from ..errors import ServiceError
 from ..jobs_store import RETRYABLE, fingerprint
 from ..reviews import encoded_response
 from ..schemas import JobStatus
+from .comparison import EvaluationComparison, EvaluationComparisonService
 from .datasets import DATASETS, Identifier, dataset_summary, load_dataset
 from .judgments import EvaluationJudgments
 from .schemas import (
@@ -96,10 +97,22 @@ class EvaluationService:
 def evaluation_router(service, authenticate, authenticate_write):
     router = APIRouter(prefix="/api/v1", tags=["evaluations"])
     judgments = EvaluationJudgments(service.store)
+    comparisons = EvaluationComparisonService(service.store)
     Key = Annotated[
         str | None,
         Header(alias="Idempotency-Key", min_length=8, max_length=128, pattern="^[A-Za-z0-9_-]+$"),
     ]
+
+    @router.get(
+        "/evaluations/compare",
+        response_model=EvaluationComparison,
+        dependencies=[Depends(authenticate)],
+    )
+    async def compare_evaluations(baseline_id: UUID, candidate_id: UUID):
+        return encoded_response(
+            await asyncio.to_thread(comparisons.compare, str(baseline_id), str(candidate_id)),
+            EvaluationComparison,
+        )
 
     @router.get(
         "/evaluation-datasets", response_model=DatasetPage, dependencies=[Depends(authenticate)]

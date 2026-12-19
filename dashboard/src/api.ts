@@ -24,6 +24,7 @@ export type RuntimeProbe = Schemas['RuntimeProbe'];
 export type HistoryFilters = { status?: string; scope?: string; created_from?: string; created_before?: string; offset?: number };
 export type EvaluationCreate = Schemas['EvaluationCreate'];
 export type EvaluationJob = Schemas['EvaluationJob'];
+export type EvaluationComparison = Schemas['EvaluationComparison'];
 export type EvaluationSummary = Schemas['EvaluationSummary'];
 export type EvaluationDataset = Schemas['DatasetDetail'];
 export type EvaluationEvidence = Schemas['EvaluationEvidence'];
@@ -106,6 +107,9 @@ export class ApiClient {
     return this.request<Schemas['EvaluationPage']>(`/evaluations?${query}`, { signal });
   }
   evaluation(id: string, signal?: AbortSignal) { return this.request<EvaluationJob>(`/evaluations/${encodeURIComponent(id)}`, { signal }); }
+  compareEvaluations(baselineId: string, candidateId: string, signal?: AbortSignal) {
+    return this.request<EvaluationComparison>(`/evaluations/compare?${new URLSearchParams({ baseline_id: baselineId, candidate_id: candidateId })}`, { signal });
+  }
   startEvaluation(payload: EvaluationCreate, key: string, signal?: AbortSignal) { return this.request<EvaluationJob>('/evaluations', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(payload), signal }); }
   cancelEvaluation(id: string, signal?: AbortSignal) { return this.request<EvaluationJob>(`/evaluations/${encodeURIComponent(id)}/cancel`, { method: 'POST', signal }); }
   retryEvaluation(id: string, key: string, signal?: AbortSignal) { return this.request<EvaluationJob>(`/evaluations/${encodeURIComponent(id)}/retry`, { method: 'POST', headers: { 'Idempotency-Key': key }, signal }); }

@@ -12,6 +12,14 @@ OFFLINE_ACTIONS = {"datasets", "dataset", "run"}
 
 
 def add_actions(actions, common):
+    compare = actions.add_parser(
+        "compare",
+        parents=[common],
+        help="Compare retained evaluation reports and current judgment revisions",
+    )
+    compare.add_argument("baseline_id", type=UUID)
+    compare.add_argument("candidate_id", type=UUID)
+    compare.add_argument("--output", type=Path, help="Create a new private comparison JSON export")
     catalog = actions.add_parser(
         "catalog", parents=[common], help="Inspect the running service's bundled datasets"
     )
@@ -91,6 +99,22 @@ def execute(client, args):
         return client.request(
             method, "/api/v1" + path, timeout=30, response_limit=MAX_REPORT_BYTES, **kwargs
         )
+
+    if action == "compare":
+        if "evaluation_comparison" not in status.get("capabilities", []):
+            raise ServiceError(
+                "EVALUATION_UNSUPPORTED",
+                "Evaluation comparisons require backend 0.17.0 or later.",
+                409,
+            )
+        report = request(
+            "GET",
+            "/evaluations/compare?"
+            + urlencode({"baseline_id": args.baseline_id, "candidate_id": args.candidate_id}),
+        )
+        if output:
+            write_report(output, encode_report(report))
+        return report
 
     if action == "catalog":
         return request(

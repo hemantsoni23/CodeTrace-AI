@@ -264,3 +264,9 @@ dialog .actions { justify-content: flex-end; margin-top: 1.5rem; }
 .evaluation-metrics dt { font-size: .85rem; }
 .evaluation-metrics dd { margin: .4rem 0 0; font-weight: 600; }
 .evaluation-workspace article { margin: 1rem 0; overflow-wrap: anywhere; }
+.evaluation-comparison { margin: 1.5rem 0; min-width: 0; }
+.evaluation-comparison .footnote { overflow-wrap: anywhere; }
+.comparison-table-scroll { overflow-x: auto; max-width: 100%; margin-bottom: 1rem; }
+.comparison-table-scroll table { width: 100%; border-collapse: collapse; }
+.comparison-table-scroll th, .comparison-table-scroll td { padding: .6rem; border-bottom: 1px solid var(--border); text-align: left; }
+.comparison-table-scroll td { white-space: nowrap; }

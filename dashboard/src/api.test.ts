@@ -88,3 +88,16 @@ it('compares explicit saved IDs with a cancellable same-origin read and no submi
   expect(options.credentials).toBe('same-origin'); expect(options.redirect).toBe('error');
   controller.abort(); expect(options.signal.aborted).toBe(true);
 });
+
+it('compares saved evaluation IDs without a mutation or model request', async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json({})); vi.stubGlobal('fetch', fetcher);
+  const controller = new AbortController();
+  await new ApiClient().compareEvaluations('baseline & id', 'candidate/id', controller.signal);
+  const [address, options] = fetcher.mock.calls[0];
+  const url = new URL(address, 'http://127.0.0.1');
+  expect(url.pathname).toBe('/api/v1/evaluations/compare');
+  expect(url.searchParams.get('baseline_id')).toBe('baseline & id'); expect(url.searchParams.get('candidate_id')).toBe('candidate/id');
+  expect(options.body).toBeUndefined(); expect(options.headers.has('Idempotency-Key')).toBe(false);
+  expect(options.credentials).toBe('same-origin'); expect(options.redirect).toBe('error');
+  controller.abort(); expect(options.signal.aborted).toBe(true);
+});

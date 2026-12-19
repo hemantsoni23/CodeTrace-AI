@@ -46,13 +46,20 @@ describe('review workflow', () => {
   });
 
   it('polls pending jobs to completion and aborts outstanding reads on unmount', async () => {
+    vi.useFakeTimers();
     const { api, props } = setup({ ...job, status: 'running', stage: 'running_checks', result: null });
     vi.mocked(api.job).mockResolvedValueOnce({ ...job, status: 'running', stage: 'running_checks', result: null }).mockResolvedValue(job);
     const { unmount } = render(<ReviewWorkspace {...props} />);
-    await screen.findAllByText('running_checks');
-    await screen.findByRole('button', { name: /Open evidence/ }, { timeout: 2000 });
-    const signal = vi.mocked(api.job).mock.calls[0][1]!;
-    unmount(); expect(signal.aborted).toBe(true);
+    try {
+      await act(async () => {});
+      expect(screen.getAllByText('running_checks').length).toBeGreaterThan(0);
+      expect(api.job).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      expect(screen.getByRole('button', { name: /Open evidence/ })).toBeTruthy();
+      expect(api.job).toHaveBeenCalledTimes(2);
+      const signal = vi.mocked(api.job).mock.calls[0][1]!;
+      unmount(); expect(signal.aborted).toBe(true);
+    } finally { unmount(); vi.useRealTimers(); }
   });
 
   it('reuses the idempotency key after an ambiguous submission failure', async () => {
